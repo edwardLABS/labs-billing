@@ -31,6 +31,11 @@
   button.ghost, a.btn.ghost { background:#fff; color:var(--accent); }
   button.danger { background:#fff; color:var(--bad); border-color:var(--bad); }
   button.small { padding:3px 9px; font-size:13px; }
+  .actwrap { display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap; }
+  .actwrap #iact { flex:1 1 420px; }
+  .printbox { margin-left:auto; display:flex; gap:8px; flex-wrap:wrap; padding:10px 12px; background:#e7f4ea; border:2px solid #2e7d32; border-radius:8px; }
+  a.btn.green { background:#2e7d32; border-color:#2e7d32; color:#fff; font-weight:600; }
+  a.btn.green:hover { background:#256a29; }
   .dbox { display:inline-flex; gap:4px; align-items:center; position:relative; }
   .dbox .dpk { padding:5px 8px; line-height:1; }
   .dbox .dpv { position:absolute; left:0; bottom:0; width:1px; height:1px; opacity:0; border:0; padding:0; pointer-events:none; }
@@ -524,21 +529,22 @@ async function pageInvoice(sec, id) {
     ${!inv.supplemental && ed && jobs.length > 1 ? `<div class="row"><span class="muted">Remove a job from this invoice:</span>
        ${jobs.map(j => `<button class="small ghost irm" data-j="${h(j)}">${h(j)}</button>`).join("")}</div>` : ""}
     ${inv.correction ? corrCard(inv) : ""}
-    <div class="row" id="iact">
+    <div class="actwrap"><div class="row" id="iact">
       ${c.submit ? `<button id="isub">Submit for approval</button>` : ""}
       ${c.approve ? `<button id="iapp">Approve and send to QuickBooks</button>` : ""}
       ${c.send_back ? `<button class="ghost" id="iback">Send back</button>` : ""}
       ${c.retry ? `<button id="iret">Try again</button>` : ""}
       ${c.recheck ? `<button class="ghost" id="ichk">Check again</button>` : ""}
       ${c.add_charge ? `<button class="ghost" id="iadd">${inv.supplemental ? "Add another charge" : "Add charge (supplemental invoice)"}</button>` : ""}
-      ${inv.qb_invoice_id && !["voided", "cancelled", "sending"].includes(inv.status) ? `<a class="btn ghost" href="/api/invoices/${inv.id}/pdf" target="_blank" rel="noopener">Print invoice</a>
-      <a class="btn ghost" href="/api/invoices/${inv.id}/pdf?download=1">Download PDF</a>` : ""}
       ${c.change_sent ? `<button class="ghost" id="ichg">Change number, date, P.O. or installation</button>` : ""}
       ${c.correct ? `<button class="ghost" id="icorr">Correct lines or discount</button>` : ""}
       ${c.void ? `<button class="danger" id="ivoid">Void</button>` : ""}
       ${c.cancel ? `<button class="danger" id="ican">Cancel draft</button>` : ""}
       <a class="btn ghost" href="#/queue">Back to Ready to bill</a>
     </div>
+    ${inv.qb_invoice_id && !["voided", "cancelled", "sending"].includes(inv.status) ? `<div class="printbox">
+      <a class="btn green" href="/api/invoices/${inv.id}/pdf" target="_blank" rel="noopener">Print invoice</a>
+      <a class="btn green" href="/api/invoices/${inv.id}/pdf?download=1">Download PDF</a></div>` : ""}</div>
     <div id="imsg"></div>
     <h3>History</h3>
     <table><tbody>${inv.events.map(e => `<tr><td class="muted" style="white-space:nowrap">${when(e.at)}</td><td>${h(e.actor || "")}</td>

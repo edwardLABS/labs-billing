@@ -1149,6 +1149,7 @@ class PrintInvoice(unittest.TestCase):
         self.assertEqual(s, 200)
         self.assertEqual(headers["Content-Type"], "application/pdf")
         self.assertIn("attachment", headers["Content-Disposition"])
+        self.assertIn(f'filename="Invoice {inv["qb_doc_number"]}.pdf"', headers["Content-Disposition"])
         self.assertTrue(body.startswith(b"%PDF"))
         import io
         import pypdf

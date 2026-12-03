@@ -1918,7 +1918,8 @@ def invoice_pdf(user, inv_id):
         data = qbo.print_data(inv["company"], inv["qb_invoice_id"])
     except qbo.NotFound:
         raise BLError("QuickBooks no longer has this invoice.")
-    name = re.sub(r"[^A-Za-z0-9._-]", "_", data.get("doc_number") or inv.get("qb_doc_number") or f"invoice-{inv_id}")
+    # "Invoice INV-W-AA001.pdf" (Ed, 2026-12-03)
+    name = "Invoice " + re.sub(r"[^A-Za-z0-9._-]", "_", data.get("doc_number") or inv.get("qb_doc_number") or str(inv_id))
     from . import admin
     bank = admin.default_bank(inv["company"])
     data["bank"] = [(label, bank[k]) for k, label in admin.BANK_FIELDS if bank and bank.get(k)]
