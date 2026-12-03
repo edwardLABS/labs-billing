@@ -20,6 +20,7 @@ concurrency:
 env:
   WEBAPP: labs-billing-d8761
   RESOURCE_GROUP: labs-qb-connector
+  HEALTH_PATH: /privacy   # a page that needs no sign-in, so a 200 means the app itself answered
   AZURE_CLIENT_ID: 1e1ba955-f488-4a1f-93cc-9f4aa7e4bc6f
   AZURE_TENANT_ID: 6fae697e-a2a1-4909-92af-1a6fe6dbb9cb
   AZURE_SUBSCRIPTION_ID: 4dd16d8e-7764-4da7-a136-fc96dea0731e
@@ -62,11 +63,11 @@ jobs:
         run: az webapp restart -n "$WEBAPP" -g "$RESOURCE_GROUP"
       - name: Wait until the app answers
         run: |
-          URL="https://$WEBAPP.azurewebsites.net/"
+          URL="https://$WEBAPP.azurewebsites.net$HEALTH_PATH"
           for i in $(seq 1 40); do
             CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$URL" || echo 000)
             echo "try $i: HTTP $CODE"
-            case "$CODE" in 2*|3*|401|403) echo "App is up."; exit 0;; esac
+            [ "$CODE" = 200 ] && { echo "App is up."; exit 0; }
             sleep 15
           done
           echo "App did not come back within 10 minutes."; exit 1
