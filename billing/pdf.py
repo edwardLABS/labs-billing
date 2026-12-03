@@ -29,6 +29,22 @@ def fmt_date(iso):
     return f"{d.day:02d} {d.strftime('%b')} {d.year}"
 
 
+def _AtBottom(inner):
+    """A flowable that sits at the bottom of the page it lands on (moves to a new page if it doesn't fit)."""
+    from reportlab.platypus import Flowable
+
+    class AtBottom(Flowable):
+        def wrap(self, aw, ah):
+            self.iw, self.ih = inner.wrap(aw, ah)
+            self.height = max(self.ih, ah - 1) if self.ih <= ah else self.ih
+            return aw, self.height
+
+        def draw(self):
+            inner.drawOn(self.canv, 0, 0)
+
+    return AtBottom()
+
+
 def render(data):
     """data: qbo.print_data(...). Returns PDF bytes."""
     from reportlab.lib import colors
@@ -133,16 +149,20 @@ def render(data):
     pay = (data.get("payment_info") or "").strip()
     bank = data.get("bank") or []
     if bank or pay:   # the company's default bank account, set by an Admin on Admin -> QuickBooks
+        # Ed, 2026-12-03: small, at the bottom left of the (last) page.
+        tiny = ParagraphStyle("tn", parent=base, fontSize=7, leading=8.6)
+        tiny_l = ParagraphStyle("tl", parent=tiny, fontName="Helvetica-Bold")
+        box_w = 3.6 * inch
         if bank:
-            inner = Table([[p(k.upper(), label), p(v)] for k, v in bank], colWidths=[1.4 * inch, width - 1.6 * inch])
-            inner.setStyle(TableStyle(pad0 + [("BOTTOMPADDING", (0, 0), (-1, -1), 2)]))
+            inner = Table([[p(k.upper(), tiny_l), p(v, tiny)] for k, v in bank], colWidths=[1.05 * inch, box_w - 1.25 * inch])
+            inner.setStyle(TableStyle(pad0 + [("BOTTOMPADDING", (0, 0), (-1, -1), 0.5)]))
         else:
-            inner = p(pay)
-        box = Table([[[p("PAYMENT DETAILS", label), Spacer(1, 4), inner]]], colWidths=[width])
-        box.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#999999")),
-                                 ("LEFTPADDING", (0, 0), (-1, -1), 8), ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-                                 ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]))
-        flow += [Spacer(1, 22), box]
+            inner = p(pay, tiny)
+        box = Table([[[p("PAYMENT DETAILS", tiny_l), Spacer(1, 2), inner]]], colWidths=[box_w], hAlign="LEFT")
+        box.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#999999")),
+                                 ("LEFTPADDING", (0, 0), (-1, -1), 5), ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+                                 ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]))
+        flow += [Spacer(1, 12), _AtBottom(box)]
 
     out = io.BytesIO()
     doc = SimpleDocTemplate(out, pagesize=letter, leftMargin=0.75 * inch, rightMargin=0.75 * inch,
