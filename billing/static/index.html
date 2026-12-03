@@ -390,7 +390,7 @@ async function pageQueue(sec, msg) {
     $("#px").onclick = closePanel;
     $("#ps").onclick = async () => {
       try {
-        await api(`/api/jobs/${r.job_number}/price`, { reason: $("#pw").value, row_id: r.row_id, customer_ref: $("#pref").value,
+        await api(`/api/jobs/${encodeURIComponent(r.job_number)}/price`, { reason: $("#pw").value, row_id: r.row_id, customer_ref: $("#pref").value,
           lines: lines.map(l => ({ qb_item_id: l.qb_item_id, description: l.description, qty: l.qty, rate: l.rate, share: l.share })) });
         closePanel(); await load(false);
         $("#qmsg").innerHTML = `<div class="note ok">${h(r.job_number)} priced for ${h(r.customer_name)}.</div>`;
@@ -405,7 +405,7 @@ async function pageQueue(sec, msg) {
       <div class="row"><select id="cc">${companyOpts(r.company)}</select><button id="cs">Change</button><button class="ghost" id="cx">Close</button></div><div id="cm"></div></div>`;
     $("#cx").onclick = closePanel;
     $("#cs").onclick = async () => {
-      try { await api(`/api/jobs/${r.job_number}/company`, { company: $("#cc").value }); closePanel(); await load(true); }
+      try { await api(`/api/jobs/${encodeURIComponent(r.job_number)}/company`, { company: $("#cc").value }); closePanel(); await load(true); }
       catch (err) { $("#cm").innerHTML = errorNote(err); }
     };
   }

@@ -778,6 +778,32 @@ class CustomJobNumbers(unittest.TestCase):
         self.assertEqual(billing.jobs_mentioned(f"{custom} Sampling, W26A001 test"), {custom, "W26A001"})
         self.assertEqual(billing.jobs_mentioned(f"{custom}-2 other"), set())
 
+    def test_job_number_with_a_dot_prices_and_bills(self):
+        """Ed, 2026-12-03: custom job numbers like 65656.1."""
+        import json
+        from billing import joblog
+        num = call("/api/test/add-job", {})[1]["job_number"]
+        data = json.loads(db.row("SELECT data FROM fake_jobs WHERE job_number=?", (num,))["data"])
+        base = "65" + num[-3:]
+        dotted = base + ".1"
+        data["job_number"] = dotted
+        db.run("DELETE FROM fake_jobs WHERE job_number=?", (num,))
+        joblog._fake_save(data)
+        joblog.forget()
+        s, r = price_all(dotted, {"qty": 1, "rate": "300", "qb_item_id": "200", "description": "Sampling"})
+        self.assertEqual(s, 200, r)
+        s, inv = build_and_send([row(dotted, "Acme Marine")])
+        self.assertEqual((s, inv["status"]), (200, "confirmed"), inv.get("check_detail"))
+        self.assertIn(dotted, inv["memo"])
+        self.assertTrue(any(l["description"].startswith(dotted + " ") for l in inv["lines"]))
+        billing._custom_jobs["at"] = 0
+        billing.custom_job_numbers()
+        billing._custom_jobs["numbers"].add(base)       # a plain 65xxx job too
+        self.assertEqual(billing.jobs_mentioned(f"{dotted} Sampling"), {dotted})
+        self.assertEqual(billing.jobs_mentioned(f"Re job {base}."), {base})
+        self.assertEqual(billing.jobs_mentioned(f"{dotted}.2 other"), set())
+        billing._custom_jobs["at"] = 0
+
     def test_lines_carry_job_date_as_service_date(self):
         num = call("/api/test/add-job", {})[1]["job_number"]
         price_all(num, {"qty": 1, "rate": "300", "qb_item_id": "200", "description": "Sampling"})
