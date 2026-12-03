@@ -1,0 +1,4 @@
+# Needed only when hosted. Desktop testing (run.py) uses nothing outside Python itself.
+gunicorn>=23,<27
+psycopg[binary]>=3.2,<4
+cryptography>=42

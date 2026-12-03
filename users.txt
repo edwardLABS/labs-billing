@@ -1,0 +1,10 @@
+# Who uses billing. Read at startup: a person not yet in billing is added with these offices.
+# After that, an admin changes offices on the Admin page (this file does not overwrite them).
+# Roles are given in Microsoft Entra (Enterprise applications > LABS Billing > Users and groups);
+# the role column is the role to assign there (several separated by +: Accounting+AccountingManager).
+# Accounting prepares invoices, Accounting Manager approves and voids them. Offices: H, W, R (separate with /) or All.
+#
+# email, offices, role
+edward.chen@labunker.com, All, Admin
+pkobayashi@labunker.com, All, Accounting+AccountingManager
+monica@labunker.com, All, Admin

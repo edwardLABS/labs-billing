@@ -1,0 +1,12 @@
+# LABS Billing - desktop test settings. No secrets are needed for desktop testing.
+# local = no sign-in; pick a name, role and offices at the top of the page.
+AUTH_MODE=local
+# fake = built-in sample jobs, customers and a pretend QuickBooks. Nothing real is touched.
+JOBLOG_MODE=fake
+CONNECTOR_MODE=fake
+QBO_MODE=fake
+PORT=3200
+# Invoice numbers: labs = INV-<office>-AA001 (INV-W-AA001 = Wilmington), labs-sg = INV-SG-AA001 (Ed, 2026-12-02).
+# AA999 is followed by AB001. Numbers never restart.
+INVOICE_NUMBERS=billing
+INVOICE_FORMATS=labs=INV-{office}-;labs-sg=INV-SG-

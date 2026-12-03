@@ -1,0 +1,951 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LABS Billing</title>
+<style>
+  :root { --ink:#1b2430; --muted:#5d6b7a; --line:#d9dee5; --bg:#f4f6f8; --card:#fff;
+          --accent:#0b5cab; --ok:#1a7f4b; --okbg:#e6f4ec; --warn:#9a5b00; --warnbg:#fff4dc; --bad:#b3261e; --badbg:#fdecea; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--ink); background:var(--bg); }
+  header { background:#0f5f5f; color:#fff; padding:10px 16px; display:flex; gap:10px 18px; align-items:center; flex-wrap:wrap; }
+  header .logo { height:38px; background:#fff; border-radius:6px; padding:2px 6px; }
+  header h1 { font-size:18px; margin:0; font-weight:600; }
+  header nav { display:flex; gap:4px; flex-wrap:wrap; }
+  header nav a { color:#cdeeee; text-decoration:none; padding:5px 10px; border-radius:6px; font-size:14px; }
+  header nav a.on, header nav a:hover { background:#1b7a7a; color:#fff; }
+  header .who { margin-left:auto; font-size:13px; display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  header .who input, header .who select { padding:3px 6px; font-size:13px; }
+  .test { font-size:11px; padding:1px 7px; border-radius:10px; background:#ffd166; color:#3a2a00; text-transform:uppercase; letter-spacing:.04em; }
+  main { max-width:1100px; margin:0 auto; padding:16px 16px 60px; display:grid; gap:16px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; min-width:0; }
+  h2 { font-size:17px; margin:0 0 12px; }
+  h3 { font-size:15px; margin:18px 0 8px; }
+  .muted { color:var(--muted); font-size:13px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:10px; }
+  input, select, textarea { font:inherit; padding:7px 9px; border:1px solid #b9c2cd; border-radius:6px; background:#fff; color:var(--ink); min-width:0; max-width:100%; }
+  textarea { width:100%; min-height:70px; }
+  input:focus, select:focus, textarea:focus, button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  button, a.btn { font:inherit; padding:7px 13px; border-radius:6px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer; text-decoration:none; display:inline-block; }
+  button.ghost, a.btn.ghost { background:#fff; color:var(--accent); }
+  button.danger { background:#fff; color:var(--bad); border-color:var(--bad); }
+  button.small { padding:3px 9px; font-size:13px; }
+  button:disabled { opacity:.5; cursor:default; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:10px; }
+  label.f, div.f { display:grid; gap:3px; font-size:13px; color:var(--muted); }
+  .wide { grid-column:1 / -1; }
+  .checks { display:flex; flex-wrap:wrap; gap:6px 16px; padding-top:4px; }
+  .checks label { display:flex; gap:6px; align-items:center; color:var(--ink); font-size:14px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:7px 8px; border-top:1px solid var(--line); vertical-align:top; }
+  th { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); border-top:0; white-space:nowrap; }
+  tr.click { cursor:pointer; }
+  tr.click:hover td { background:#f2f7fd; }
+  .scroll { overflow-x:auto; }
+  .tag { display:inline-block; font-size:12px; padding:1px 8px; border-radius:10px; background:#e7eef7; color:#0b3d73; margin:0 4px 2px 0; white-space:nowrap; }
+  .tag.warn { background:var(--warnbg); color:var(--warn); }
+  .tag.bad { background:var(--badbg); color:var(--bad); }
+  .tag.ok { background:var(--okbg); color:var(--ok); }
+  .tag.off { background:#eceff2; color:var(--muted); }
+  .note { padding:10px 12px; border-radius:6px; font-size:14px; margin-top:10px; }
+  .note.warn { background:var(--warnbg); color:var(--warn); }
+  .note.bad { background:var(--badbg); color:var(--bad); }
+  .note.ok { background:var(--okbg); color:var(--ok); }
+  .note ul { margin:4px 0 0; padding-left:18px; }
+  .empty { color:var(--muted); padding:8px 0; }
+  .mono { font-family:ui-monospace,Consolas,monospace; }
+  .jobno { font-family:ui-monospace,Consolas,monospace; font-weight:700; }
+  .big { font-size:40px; letter-spacing:.04em; }
+  .card { border:1px solid var(--line); border-radius:8px; padding:12px; margin-top:10px; }
+  .picker { position:relative; }
+  .results { position:absolute; z-index:5; left:0; right:0; top:100%; background:#fff; border:1px solid var(--line); border-radius:6px; max-height:260px; overflow:auto; box-shadow:0 4px 14px rgba(0,0,0,.08); color:var(--ink); font-size:14px; }
+  .results div { padding:7px 10px; cursor:pointer; }
+  .results div:hover { background:#f2f7fd; }
+  .head { display:flex; gap:12px; align-items:baseline; flex-wrap:wrap; }
+  .linkish { background:none; border:0; color:var(--accent); padding:0; text-decoration:underline; cursor:pointer; font-size:14px; }
+  @media (max-width:640px) { .big { font-size:30px; } header .who { margin-left:0; } }
+.fixed { padding: 7px 0; font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <img class="logo" src="/logo.png" alt="L.A.B.S."><h1>Billing <span class="muted" id="ver" style="font-size:13px;font-weight:normal">V1.0</span></h1>
+  <nav id="nav"></nav>
+  <div class="who" id="who"></div>
+</header>
+<main id="main"><section class="empty">Loading…</section></main>
+<footer class="muted" style="text-align:center;font-size:12px;padding:16px">Need help? Contact a LABS billing Admin.
+  QuickBooks errors show a QuickBooks reference number; pass it on with the error. · LABS Billing V1.0</footer>
+
+<script>
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const h = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+const when = t => t ? new Date(t * 1000).toLocaleString([], { dateStyle:"medium", timeStyle:"short" }) : "";
+const money = c => c == null ? "" : (c / 100).toLocaleString(undefined, { minimumFractionDigits:2, maximumFractionDigits:2 });
+// A currency label only when it isn't the usual USD (a few labs-sg customers are billed in SGD).
+const cur = c => c && c !== "USD" ? `${c} ` : "";
+const curAmounts = m => Object.keys(m).length ? Object.entries(m).map(([c, v]) => `${c === "USD" ? "" : c + " "}${money(v)}`).join("<br>") : money(0);
+const today = () => new Date().toLocaleDateString("en-CA");
+const uniq = a => [...new Set(a.filter(Boolean))];
+let ME = null;
+
+/* ---------- talking to the server ---------- */
+// Hosted, App Service lets reads through on the sign-in cookie but wants the Microsoft id token
+// (about 1 hour long) on every save. When it has run out, sign in again (quick, no password
+// while Microsoft still knows you) and come back to the same page.
+let idToken = null, idExp = 0;
+function tokenExp(t) {
+  try { return JSON.parse(atob(t.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).exp * 1000; } catch (e) { return 0; }
+}
+function expiredError() {
+  let last = 0;
+  try { last = +sessionStorage.getItem("bl-relogin") || 0; } catch (e) {}
+  const again = Date.now() - last > 120000;   // signed in again under 2 minutes ago: don't loop
+  if (again) {
+    try { sessionStorage.setItem("bl-relogin", String(Date.now())); } catch (e) {}
+    const back = location.pathname + location.hash;
+    setTimeout(() => { location.href = "/.auth/login/aad?post_login_redirect_uri=" + encodeURIComponent(back); }, 1500);
+  }
+  const e = new Error(again ? "Your sign-in has expired. Signing you in again, then please redo the last step."
+                            : "Your sign-in could not be renewed. Close this page, open billing again and sign in.");
+  e.data = {};
+  return e;
+}
+async function signInHeader() {
+  if (!ME || ME.auth_mode !== "entra") return {};
+  if (!idToken || idExp < Date.now() + 60000) {
+    const me = await fetch("/.auth/me", { cache: "no-store" }).then(r => r.json()).catch(() => []);
+    idToken = me[0] && me[0].id_token;
+    idExp = idToken ? tokenExp(idToken) : 0;
+  }
+  if (!idToken || idExp < Date.now() + 60000) throw expiredError();
+  return { Authorization: "Bearer " + idToken };
+}
+function testHeaders() {
+  if (!ME || ME.auth_mode !== "local") return {};
+  const t = loadTest();
+  return { "X-Test-Name": t.name, "X-Test-Role": t.role, "X-Test-Offices": t.offices };
+}
+async function api(path, body) {
+  const opts = { method: body === undefined ? "GET" : "POST",
+                 headers: { "Content-Type": "application/json", ...testHeaders(),
+                            ...(body === undefined ? {} : await signInHeader()) } };
+  if (body !== undefined) opts.body = JSON.stringify(body);
+  const res = await fetch(path, opts);
+  const data = await res.json().catch(() => null);
+  if (data === null && (res.status === 401 || res.status === 403) && ME && ME.auth_mode === "entra") {
+    idToken = null;   // App Service refused the sign-in rather than billing answering
+    throw expiredError();
+  }
+  if (data === null) { const e = new Error("The server sent an unexpected answer (HTTP " + res.status + "). Try again."); e.data = {}; throw e; }
+  if (!res.ok) { const e = new Error(data.error || "Something went wrong."); e.data = data; throw e; }
+  return data;
+}
+
+/* ---------- desktop test identity ---------- */
+function loadTest() {
+  let t = {};
+  try { t = JSON.parse(localStorage.getItem("bl-test") || "{}"); } catch (e) {}
+  return { name: t.name || "Tester", role: t.role || "Accounting", offices: t.offices ?? "H,W,R" };
+}
+function saveTest(t) { try { localStorage.setItem("bl-test", JSON.stringify(t)); } catch (e) {} }
+
+function renderWho() {
+  const el = $("#who");
+  if (ME.auth_mode === "local") {
+    const t = loadTest();
+    const roles = [["Manager", "Manager"], ["Accounting", "Accounting"], ["AccountingManager", "Accounting Manager"],
+                   ["Accounting+AccountingManager", "Accounting + Acct Manager"], ["Admin", "Admin"]];
+    const officeChoices = uniq(["H", "W", "R", "H,W,R"].concat(ME.offices.map(o => o.code), [t.offices]));
+    el.innerHTML = `<span class="test">Test mode</span>
+      <input id="tname" value="${h(t.name)}" size="8" aria-label="Your name">
+      <select id="trole" aria-label="Role">${roles.map(([v, l]) => `<option value="${v}" ${v === t.role ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <select id="toff" aria-label="Offices">${officeChoices.map(o => `<option ${o === t.offices ? "selected" : ""}>${o}</option>`).join("")}</select>`;
+    const change = async () => { saveTest({ name: $("#tname").value, role: $("#trole").value, offices: $("#toff").value }); await boot(); };
+    $("#trole").onchange = change; $("#toff").onchange = change; $("#tname").onchange = change;
+  } else {
+    el.innerHTML = `${h(ME.user.name)} · ${h(ME.user.roles.map(roleName).join(", ") || "no role")} · ${h(ME.user.offices.join(", ") || "no office")}`;
+  }
+}
+
+function can(...roles) { return ME.user.roles.some(r => roles.includes(r)); }
+const acct = () => can("Accounting", "Admin");                        // prepares invoices
+const accts = () => can("Accounting", "AccountingManager", "Admin");   // anyone in accounting
+const roleName = r => r === "AccountingManager" ? "Accounting Manager" : r;
+function officeName(code) { const o = ME.offices.find(o => o.code === code); return o ? o.name : code; }
+function companyName(key) { const c = ME.companies.find(c => c.key === key); return c ? c.name : key; }
+function errorNote(err) { return `<div class="note bad">${h(err.message)}</div>`; }
+function statusTag(s, label) {
+  const cls = { confirmed:"ok", mismatch:"bad", send_failed:"bad", submitted:"warn", draft:"", voided:"off", cancelled:"off",
+                approved:"warn", sending:"warn" }[s] ?? "";
+  return `<span class="tag ${cls}">${h(label || s)}</span>`;
+}
+function flash(el, text, kind = "ok") { el.innerHTML = `<div class="note ${kind}">${h(text)}</div>`; }
+function opts(list, value, blank) {
+  return (blank !== undefined ? `<option value="">${h(blank)}</option>` : "") +
+    list.map(([v, l]) => `<option value="${h(v)}" ${String(v) === String(value ?? "") ? "selected" : ""}>${h(l)}</option>`).join("");
+}
+const officeOpts = (v, blank) => opts(ME.user.offices.map(o => [o, officeName(o)]), v, blank);
+const companyOpts = (v, blank) => opts(ME.companies.map(c => [c.key, `${c.key} (${c.name})`]), v, blank);
+
+/* ---------- routing ---------- */
+function renderNav(active) {
+  const badge = n => n ? ` <span class="tag warn">${n}</span>` : "";
+  const items = [["#/queue", "Ready to bill", true], ["#/invoices", "Invoices" + badge(ME.counts.approval), true],
+                 ["#/changes", "QuickBooks check" + badge(ME.counts.changes), true],
+                 ["#/prices", "Price templates", true], ["#/reports", "Reports", true], ["#/admin", "Admin", can("Admin")]];
+  $("#nav").innerHTML = items.filter(i => i[2]).map(([href, label]) =>
+    `<a href="${href}" class="${active === href ? "on" : ""}">${label}</a>`).join("");
+}
+async function route() {
+  let [, page, arg] = (location.hash || "#/queue").split("/");
+  page = (page || "").split("?")[0];
+  try { ME = { ...ME, ...(await api("/api/me")) }; } catch (e) {}
+  renderNav("#/" + (page || "queue"));
+  const main = $("#main");
+  main.innerHTML = ME.warning ? `<div class="note warn">${h(ME.warning)}</div>` : "";
+  const sec = document.createElement("section");
+  main.appendChild(sec);
+  try {
+    if (page === "invoice") await pageInvoice(sec, +arg);
+    else if (page === "invoices") await pageInvoices(sec);
+    else if (page === "changes") await pageChanges(sec);
+    else if (page === "prices") await pagePrices(sec);
+    else if (page === "admin") await pageAdmin(sec);
+    else if (page === "reports") await pageReports(sec);
+    else await pageQueue(sec);
+  } catch (err) { sec.innerHTML = errorNote(err); }
+}
+window.addEventListener("hashchange", route);
+
+/* ---------- reports ---------- */
+const rState = { month: "" };
+async function pageReports(sec) {
+  const r = await api("/api/reports" + (rState.month ? "?month=" + rState.month : ""));
+  const u = r.unbilled, b = r.billed, p = r.unpaid;
+  const num = x => x.qb_doc_number || x.inv_number || x.ref;
+  sec.innerHTML = `<div class="head"><h2>Reports</h2><span class="muted">Only your offices are included.</span></div>
+    <h3>Unbilled work by office</h3>
+    <div class="muted">Customer shares of Ready to bill jobs that are not invoiced in QuickBooks yet. Amounts are before tax.</div>
+    ${u.length ? `<div class="scroll"><table style="margin-top:8px"><thead><tr><th>Office</th><th>Jobs</th><th>Customer shares</th>
+      <th style="text-align:right">Priced amount</th><th>Not priced</th><th>On a draft or waiting</th><th>Oldest job date</th></tr></thead><tbody>
+      ${u.map(o => `<tr><td>${h(o.office_name)}</td><td>${o.jobs}</td><td>${o.shares}</td><td style="text-align:right">${curAmounts(o.priced)}</td>
+        <td>${o.unpriced ? `<span class="tag warn">${o.unpriced}</span>` : "0"}</td><td>${o.on_invoice}</td><td>${h(o.oldest || "")}</td></tr>`).join("")}
+      <tr><td><b>All</b></td><td><b>${u.reduce((s, o) => s + o.jobs, 0)}</b></td><td><b>${u.reduce((s, o) => s + o.shares, 0)}</b></td>
+        <td style="text-align:right"><b>${curAmounts(u.reduce((s, o) => { Object.entries(o.priced).forEach(([c, v]) => s[c] = (s[c] || 0) + v); return s; }, {}))}</b></td><td>${u.reduce((s, o) => s + o.unpriced, 0)}</td><td></td><td></td></tr>
+      </tbody></table></div>` : `<div class="empty">No unbilled work.</div>`}
+    <h3>Billed in a month</h3>
+    <div class="grid"><label class="f">Month <input type="month" id="rm" value="${h(b.month)}"></label></div>
+    <div class="muted">Invoices confirmed in QuickBooks, by invoice date. Voided invoices are left out.</div>
+    ${b.rows.length ? `<div class="scroll"><table style="margin-top:8px"><thead><tr><th>Office</th><th>Company</th><th>Currency</th><th>Invoices</th>
+      <th style="text-align:right">Before tax</th><th style="text-align:right">Sales tax</th><th style="text-align:right">Total</th></tr></thead><tbody>
+      ${b.rows.map(g => `<tr><td>${h(g.office_name)}</td><td>${h(g.company)}</td><td>${h(g.currency)}</td><td>${g.invoices}</td><td style="text-align:right">${money(g.before_tax_cents)}</td>
+        <td style="text-align:right">${money(g.tax_cents)}</td><td style="text-align:right">${money(g.total_cents)}</td></tr>`).join("")}
+      </tbody></table></div>
+      <details style="margin-top:8px"><summary>The ${b.invoices.length} invoice(s)</summary><table><tbody>
+      ${b.invoices.map(x => `<tr><td><a href="#/invoice/${x.id}">${h(num(x))}</a></td><td>${h(x.invoice_date)}</td><td>${h(x.customer_name)}</td>
+        <td>${h(x.company)} · ${h(x.office)}</td><td style="text-align:right">${cur(x.currency)}${money(x.qb_total_cents ?? x.total_cents)}</td></tr>`).join("")}</tbody></table></details>`
+      : `<div class="empty">Nothing billed in ${h(b.month)}.</div>`}
+    ${p ? `<h3>Unpaid invoices by age</h3>
+      <div class="muted">Billing's invoices with money still owed in QuickBooks, by days past the due date. Read from QuickBooks just now.</div>
+      ${p.problems.map(x => `<div class="note bad">${h(x)}</div>`).join("")}
+      <div class="scroll"><table style="margin-top:8px"><thead><tr><th>Currency</th>${p.ages.map(a => `<th style="text-align:right">${h(a)}</th>`).join("")}<th style="text-align:right">Total owed</th></tr></thead>
+        <tbody>${Object.keys(p.totals).map(c => `<tr><td>${h(c)}</td>${p.ages.map(a => `<td style="text-align:right">${money(p.totals[c][a])}</td>`).join("")}<td style="text-align:right"><b>${money(p.total_cents[c])}</b></td></tr>`).join("")}</tbody></table></div>
+      ${p.invoices.length ? `<div class="scroll"><table style="margin-top:8px"><thead><tr><th>Invoice</th><th>Customer</th><th>Office</th><th>Due</th><th>Age</th>
+        <th style="text-align:right">Owed</th></tr></thead><tbody>
+        ${p.invoices.map(x => `<tr><td><a href="#/invoice/${x.id}">${h(num(x))}</a></td><td>${h(x.customer_name)}</td><td>${h(x.office_name)} · ${h(x.company)}</td>
+          <td>${h(x.due_date || "")}</td><td>${x.age === p.ages[0] ? h(x.age) : `<span class="tag ${x.age === p.ages[1] ? "warn" : "bad"}">${h(x.age)}</span>`}</td>
+          <td style="text-align:right">${cur(x.currency)}${money(x.balance_cents)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">Nothing unpaid.</div>`}` : ""}`;
+  $("#rm").onchange = () => { rState.month = $("#rm").value; route(); };
+}
+
+/* ---------- ready to bill ---------- */
+const qState = { office: "", company: "", customer: "" };
+async function pageQueue(sec, msg) {
+  sec.innerHTML = `<div class="head"><h2>Ready to bill</h2>
+      <span class="muted">One row per customer share of a job. One invoice = same customer, QuickBooks company and office.</span></div>
+    <div class="grid">
+      <label class="f">Office <select id="qo">${officeOpts(qState.office, ME.user.offices.length > 1 ? "All my offices" : undefined)}</select></label>
+      <label class="f">QuickBooks company <select id="qc">${companyOpts(qState.company, "All")}</select></label>
+      <label class="f">Customer <input id="qn" value="${h(qState.customer)}" placeholder="Type to filter"></label>
+    </div>
+    <div id="qmsg">${msg || ""}</div>
+    ${acct() ? `<div class="row"><span id="qsel" class="muted">Nothing ticked</span><button id="qbuild" disabled>Build invoice</button>
+      <button class="ghost" id="qref">Refresh from job log</button></div>` : `<div class="row"><button class="ghost" id="qref">Refresh from job log</button></div>`}
+    <div id="qlist" class="scroll" style="margin-top:10px"><div class="empty">Loading…</div></div>`;
+  let rows = [];
+  const draw = () => {
+    const name = qState.customer.toLowerCase();
+    const shown = rows.filter(r => !name || r.customer_name.toLowerCase().includes(name));
+    $("#qlist").innerHTML = shown.length ? `<table><thead><tr>${acct() ? "<th></th>" : ""}<th>Job #</th><th>Customer</th><th>Share</th>
+      <th>Job date</th><th>Scope</th><th style="text-align:right">Amount</th><th>Company</th><th>Office</th><th></th></tr></thead><tbody>
+      ${shown.map(r => {
+        const p = r.price, priced = r.amount_cents != null;
+        const amount = priced ? cur(r.currency) + money(r.amount_cents) : `<span class="tag warn">${p && p.needs === "qty" ? "Needs qty" : "Needs price"}</span>`;
+        return `<tr data-row="${r.row_id}">
+          ${acct() ? `<td><input type="checkbox" class="qt" value="${r.row_id}" ${r.invoice || !priced ? "disabled" : ""} aria-label="Tick"></td>` : ""}
+          <td class="jobno">${h(r.job_number)}</td><td>${h(r.customer_name)}${r.customer_ref ? `<div class="muted">Customer ref # / PO: ${h(r.customer_ref)}</div>` : ""}</td>
+          <td>${r.share_pct}%</td><td>${h(r.job_date || "")}</td><td>${h(r.scope)}${r.installation || r.location ? `<div class="muted">${h([r.location, r.installation].filter(Boolean).join(" · "))}</div>` : ""}</td>
+          <td style="text-align:right">${amount}${p && p.source === "manual" ? `<div class="muted">typed by hand</div>` : ""}</td>
+          <td>${h(r.company)}</td><td>${h(r.office)}</td>
+          <td>${r.invoice ? `<a href="#/invoice/${r.invoice.id}" class="tag">${h(r.invoice.ref)} · ${h(r.invoice.status)}</a>
+                 ${acct() && ["draft", "submitted"].includes(r.invoice.state) ? `<button class="small ghost qp" data-r="${r.row_id}" title="Changing the price updates the draft's lines">Price</button>` : ""}`
+               : `${acct() ? `<button class="small ghost qp" data-r="${r.row_id}">Price</button>` : ""}
+                  <button class="small ghost qco" data-r="${r.row_id}">Company</button>`}</td></tr>`; }).join("")}
+      </tbody></table>` : `<div class="empty">No Ready to bill jobs here.</div>`;
+    $$(".qt").forEach(c => c.onchange = sel);
+    $$(".qp").forEach(b => b.onclick = () => priceEditor(rows.find(r => r.row_id === +b.dataset.r)));
+    $$(".qco").forEach(b => b.onclick = () => companyEditor(rows.find(r => r.row_id === +b.dataset.r)));
+    sel();
+  };
+  const sel = () => {
+    if (!acct()) return;
+    const ticked = $$(".qt:checked").map(c => rows.find(r => r.row_id === +c.value));
+    $("#qbuild").disabled = !ticked.length;
+    $("#qsel").textContent = ticked.length ? `${ticked.length} ticked · ${money(ticked.reduce((a, r) => a + r.amount_cents, 0))}` : "Nothing ticked";
+  };
+  const load = async (refresh) => {
+    Object.assign(qState, { office: $("#qo").value, company: $("#qc").value });
+    rows = await api("/api/queue?" + new URLSearchParams({ office: qState.office, company: qState.company, refresh: refresh ? "1" : "" }));
+    draw();
+  };
+  $("#qo").onchange = () => load(); $("#qc").onchange = () => load();
+  $("#qn").oninput = () => { qState.customer = $("#qn").value.trim(); draw(); };
+  $("#qref").onclick = () => load(true);
+  if (acct()) $("#qbuild").onclick = async () => {
+    try {
+      const inv = await api("/api/invoices", { rows: $$(".qt:checked").map(c => +c.value) });
+      location.hash = "#/invoice/" + inv.id;
+    } catch (err) { $("#qmsg").innerHTML = errorNote(err); }
+  };
+
+  // The price and company panels open right under the row they belong to (Ed, 2026-12-02).
+  function panelUnder(r) {
+    $$(".qpanel").forEach(x => x.remove());
+    const tr = $(`#qlist tr[data-row="${r.row_id}"]`);
+    tr.insertAdjacentHTML("afterend", `<tr class="qpanel"><td colspan="${acct() ? 10 : 9}"><div id="qprice"></div></td></tr>`);
+    return $("#qprice");
+  }
+  const closePanel = () => $$(".qpanel").forEach(x => x.remove());
+  function priceEditor(r) {
+    panelUnder(r);
+    const p = r.price || {};
+    // The job's billing lines: each a QuickBooks product/service with its own qty and rate.
+    let lines = (p.lines && p.lines.length ? p.lines : [{}]).map(l => ({ qb_item_id: l.qb_item_id || "", description: l.description || "",
+      qty: l.qty ?? (l.qb_item_id ? "" : 1), rate: l.rate_cents ? (l.rate_cents / 100).toFixed(2) : "", unit: l.unit || "",
+      share: String(l.share_pct ?? r.share_pct) }));
+    let items = [];
+    const amt = l => { const q = parseFloat(l.qty), t = parseFloat(String(l.rate).replace(/[,$]/g, "")); return q > 0 && t > 0 ? Math.round(q * t * 100) : null; };
+    // Share starts at the customer's share in the job log and can be changed per line (Ed, 2026-12-02).
+    const pct = l => { const v = parseFloat(String(l.share).replace("%", "")); return v >= 0 && v <= 100 ? v : null; };
+    const part = l => amt(l) == null || pct(l) == null ? null : Math.round(amt(l) * pct(l) / 100);
+    const totals = () => {
+      lines.forEach((l, i) => { const c = $(`#pla${i}`); if (c) c.textContent = part(l) == null ? "" : money(part(l)); });
+      const all = lines.map(amt), parts = lines.map(part);
+      $("#plt").textContent = all.every(x => x != null) ? money(all.reduce((x, y) => x + y, 0)) : "";
+      $("#pls").textContent = parts.every(x => x != null) ? money(parts.reduce((x, y) => x + y, 0)) : "";
+      const same = lines.every(l => pct(l) === Number(r.share_pct));
+      $("#plsl").textContent = `${r.customer_name} pays${same ? ` (${r.share_pct}%)` : ""}`;
+    };
+    const draw = () => {
+      $("#plines").innerHTML = `<table><thead><tr><th>QuickBooks product/service</th><th>Description on the invoice</th><th>Qty</th>
+        <th>Share</th><th>Rate (${h(r.currency || "USD")}) Before split</th><th style="text-align:right">Amount</th><th></th></tr></thead><tbody>
+        ${lines.map((l, i) => `<tr>
+          <td><select class="pli" data-n="${i}">${opts(items.map(x => [x.id, x.name]), l.qb_item_id, "Pick one")}</select></td>
+          <td><input class="pld" data-n="${i}" value="${h(l.description)}" placeholder="Same as the product/service"></td>
+          <td><input class="plq" data-n="${i}" value="${h(l.qty)}" size="5" inputmode="decimal"
+            ${l.unit && l.unit !== "per job" ? `placeholder="${h(l.unit.replace("per ", ""))}s"` : ""}></td>
+          <td style="white-space:nowrap"><input class="plp" data-n="${i}" value="${h(l.share)}" size="4" style="width:4.5em" inputmode="decimal"
+            title="${h(r.customer_name)}'s share in the job log is ${r.share_pct}%">%</td>
+          <td><input class="plr" data-n="${i}" value="${h(l.rate)}" size="8" inputmode="decimal"></td>
+          <td style="text-align:right" id="pla${i}"></td>
+          <td>${lines.length > 1 ? `<button class="small ghost plx" data-n="${i}" aria-label="Remove line">Remove</button>` : ""}</td></tr>`).join("")}
+        <tr><td colspan="5" style="text-align:right">Total before split</td><td style="text-align:right" id="plt"></td><td></td></tr>
+        <tr><td colspan="5" style="text-align:right"><b id="plsl"></b></td><td style="text-align:right"><b id="pls"></b></td><td></td></tr>
+        </tbody></table>`;
+      const bind = (cls, key) => $$(cls).forEach(el => el.oninput = el.onchange = () => { lines[+el.dataset.n][key] = el.value; totals(); });
+      bind(".pli", "qb_item_id"); bind(".pld", "description"); bind(".plq", "qty"); bind(".plr", "rate"); bind(".plp", "share");
+      $$(".plx").forEach(el => el.onclick = () => { lines.splice(+el.dataset.n, 1); draw(); });
+      totals();
+    };
+    $("#qprice").innerHTML = `<div class="card"><h3>Price job ${h(r.job_number)} for ${h(r.customer_name)} · ${h(r.company)}</h3>
+      <div class="note">Job scope: <b>${h(r.scope)}</b>${r.description && r.description !== r.scope ? ` · ${h(r.description)}` : ""}</div>
+      <div class="muted">Pick the QuickBooks products and services for ${h(r.customer_name)}. Add a line for each one.
+        Each customer on a job has its own price. Rates are before the split. Share starts at ${h(r.customer_name)}'s ${r.share_pct}% from the job log; change it on any line that differs.
+        The description is printed on the invoice exactly as typed, after the job number.
+        ${p.source === "template" ? "The lines below come from the price template." : ""}</div>
+      <div class="scroll" id="plines" style="margin-top:8px"></div>
+      <div class="row"><button class="small ghost" id="pladd">Add line</button></div>
+      <label class="f wide">Customer ref # / PO <input id="pref" value="${h(r.customer_ref || "")}"
+        placeholder="${r.job_ref ? "Job log: " + h(r.job_ref) : ""}"></label>
+      ${(r.customer_ref || "") !== (r.job_ref || "") ? `<div class="muted">Changed in billing. The job log has "${h(r.job_ref || "")}".</div>` : ""}
+      <label class="f wide">Reason (optional) <input id="pw" value="${h(p.reason || "")}"></label>
+      <div class="row"><button id="ps">Save price</button><button class="ghost" id="px">Close</button></div><div id="pm"></div></div>`;
+    draw();
+    api("/api/items?company=" + r.company).then(list => { items = list; draw(); }).catch(err => { $("#pm").innerHTML = errorNote(err); });
+    $("#pladd").onclick = () => { lines.push({ qb_item_id: "", description: "", qty: 1, rate: "", unit: "", share: String(r.share_pct) }); draw(); };
+    $("#px").onclick = closePanel;
+    $("#ps").onclick = async () => {
+      try {
+        await api(`/api/jobs/${r.job_number}/price`, { reason: $("#pw").value, row_id: r.row_id, customer_ref: $("#pref").value,
+          lines: lines.map(l => ({ qb_item_id: l.qb_item_id, description: l.description, qty: l.qty, rate: l.rate, share: l.share })) });
+        closePanel(); await load(false);
+        $("#qmsg").innerHTML = `<div class="note ok">${h(r.job_number)} priced for ${h(r.customer_name)}.</div>`;
+      } catch (err) { $("#pm").innerHTML = errorNote(err); }
+    };
+    $("#qprice").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  function companyEditor(r) {
+    panelUnder(r);
+    $("#qprice").innerHTML = `<div class="card"><h3>QuickBooks company for ${h(r.job_number)}</h3>
+      <div class="muted">The job log keeps this too. A changed company clears the job's prices, because prices and products belong to a company.</div>
+      <div class="row"><select id="cc">${companyOpts(r.company)}</select><button id="cs">Change</button><button class="ghost" id="cx">Close</button></div><div id="cm"></div></div>`;
+    $("#cx").onclick = closePanel;
+    $("#cs").onclick = async () => {
+      try { await api(`/api/jobs/${r.job_number}/company`, { company: $("#cc").value }); closePanel(); await load(true); }
+      catch (err) { $("#cm").innerHTML = errorNote(err); }
+    };
+  }
+  await load();
+}
+
+/* ---------- one invoice ---------- */
+async function pageInvoice(sec, id) {
+  const inv = await api("/api/invoices/" + id);
+  const c = inv.can, ed = c.edit;
+  const lines = inv.lines;
+  const jobs = [...new Set(lines.map(l => l.job_number))];
+  sec.innerHTML = `<div class="head"><h2>${h(inv.customer_name)}</h2>${statusTag(inv.status, inv.status_label)}
+      ${inv.supplemental ? `<span class="tag">Supplemental</span>` : ""}
+      <span class="muted mono">${h(inv.ref)}</span>${inv.qb_doc_number ? `<span class="muted">QuickBooks invoice # <b>${h(inv.qb_doc_number)}</b></span>` : ""}</div>
+    <div class="muted">QuickBooks company: <b>${h(inv.company)}</b> (${h(inv.company_name)}) · ${inv.country_location
+        ? `Office: <b>${h(officeName(inv.office))}</b> · Country (QuickBooks Location): <b>${h(inv.location_name || "not picked")}</b>`
+        : `Location: <b>${h(inv.location_name || "not set")}</b> (${h(officeName(inv.office))})`} ${inv.customer_ref ? `· Customer ref # / PO: <b>${h(inv.customer_ref)}</b>` : ""}</div>
+    ${inv.note ? `<div class="note warn">Billing instructions: ${h(inv.note)}</div>` : ""}
+    ${inv.parent ? `<div class="note">Additional charges to invoice <a href="#/invoice/${inv.parent.id}">${h(inv.parent.qb_doc_number || inv.parent.inv_number || inv.parent.ref)}</a>.
+        That invoice is not changed.</div>` : ""}
+    ${inv.supplements.length ? `<div class="note">Supplemental invoices for these jobs:
+        ${inv.supplements.map(x => `<a href="#/invoice/${x.id}">${h(x.qb_doc_number || x.inv_number || x.ref)}</a> (${h(x.status_label)}, ${money(x.total_cents)})`).join(", ")}</div>` : ""}
+    ${inv.stale === true ? `<div class="note warn">The job log changed since these lines were built. <button class="small" id="iref">Refresh lines</button></div>` :
+      typeof inv.stale === "string" ? `<div class="note bad">${h(inv.stale)}</div>` : ""}
+    ${inv.status === "mismatch" ? `<div class="note bad"><b>QuickBooks doesn't match what was approved.</b> The jobs stay Ready to bill until this is fixed.
+        <ul>${(inv.check_detail || []).map(d => `<li>${h(d)}</li>`).join("")}</ul>
+        Fix it in QuickBooks and click <b>Check again</b>, or <b>Void</b> it and build a new invoice.</div>` : ""}
+    ${inv.status === "send_failed" ? `<div class="note bad"><b>Sending didn't finish.</b> ${h(inv.note || "")}<br>
+        <b>Try again</b> first looks for this invoice in QuickBooks, so it is never made twice.</div>` : ""}
+    ${inv.status === "confirmed" ? `<div class="note ok">QuickBooks total matches: ${money(inv.qb_total_cents)}${inv.qb_tax_cents ? ` (${money(inv.total_cents)} plus ${money(inv.qb_tax_cents)} sales tax)` : ""}.
+        ${inv.taxable && !inv.qb_tax_cents ? "QuickBooks added no sales tax; check the customer's tax status in QuickBooks." : ""}
+        ${inv.joblog_done ? "Invoice # written to the job log." : `Writing the invoice # to the job log is waiting to retry${inv.joblog_error ? ": " + h(inv.joblog_error) : ""}.`}</div>` : ""}
+    ${inv.changes.filter(x => !x.resolved_at).map(x => `<div class="note bad"><b>${h({changed:"Changed", voided:"Voided", deleted:"Deleted", outside:"Made outside billing"}[x.kind])} in QuickBooks:</b> ${h((JSON.parse(x.detail || "[]")).join(" "))}
+        <a href="#/changes">See QuickBooks check</a></div>`).join("")}
+    ${inv.status === "submitted" && !c.approve && accts() ? `<div class="note warn">Waiting for an Accounting Manager to approve it.</div>` : ""}
+    <div class="scroll"><table style="margin-top:12px"><thead><tr><th>Job #</th><th>Description</th><th>Product/service</th><th style="text-align:right">Amount</th></tr></thead><tbody>
+      ${lines.map((l, i) => { const le = ed && !inv.supplemental && inv.items && ["service", "cost"].includes(l.kind);
+        return `<tr data-p="${l.position}"><td class="jobno">${i === 0 || lines[i - 1].job_number !== l.job_number ? h(l.job_number)
+          + (l.service_date ? `<div class="muted" style="font-size:12px;font-family:inherit">${h(l.service_date)}</div>` : "") : ""}</td>
+        <td>${le ? `<input class="ild" value="${h(l.description.replace(l.job_number + " ", ""))}" style="width:100%" aria-label="Description">`
+              : h(l.description.replace(l.job_number + " ", ""))}${inv.supplemental && ed ? ` <button class="small ghost iec" data-p="${l.position}">Edit</button>` : ""}${inv.supplemental && ed && lines.length > 1 ? ` <button class="small ghost irc" data-p="${l.position}">Remove</button>` : ""}</td>
+        <td>${le || (ed && l.kind === "cost" && inv.items)
+          ? `<select class="${le ? "ili" : ""} ${l.kind === "cost" && !l.qb_item_id ? "icost" : ""}" data-j="${h(l.job_number)}" data-c="${h(l.cost_id)}" aria-label="Product/service">${opts(inv.items.map(x => [x.id, x.name]), l.qb_item_id, "Pick a product/service")}</select>`
+          : l.qb_item_name ? h(l.qb_item_name) : `<span class="tag warn">Not picked</span>`}</td>
+        <td style="text-align:right;white-space:nowrap">${le ? `<input class="ila" value="${(l.amount_cents / 100).toFixed(2)}" size="9" inputmode="decimal" style="text-align:right" aria-label="Amount">
+          <button class="small ghost ils" data-p="${l.position}">Save</button>` : money(l.amount_cents)}</td></tr>`; }).join("")}
+      ${inv.discount_cents || (ed && inv.discount_allowed) ? `<tr><td></td><td></td><td style="text-align:right">Subtotal</td><td style="text-align:right">${money(inv.subtotal_cents)}</td></tr>
+        <tr><td></td><td></td><td style="text-align:right">${ed && (inv.discount_allowed || inv.discount_cents) ? `Discount <select id="idk" aria-label="Discount type"><option value="pct" ${inv.discount_kind !== "amt" ? "selected" : ""}>%</option><option value="amt" ${inv.discount_kind === "amt" ? "selected" : ""}>$</option></select>
+            <input id="idv" size="7" inputmode="decimal" style="text-align:right" aria-label="Discount" value="${inv.discount_kind === "pct" ? h(inv.discount_value) : inv.discount_kind === "amt" ? (inv.discount_value / 100).toFixed(2) : ""}" placeholder="none">
+            <button class="small ghost" id="idset2">Save</button>`
+          : `Discount${inv.discount_kind === "pct" ? ` (${h(inv.discount_value)}%)` : ""}`}</td><td style="text-align:right">${inv.discount_cents ? "−" + money(inv.discount_cents) : ""}</td></tr>` : ""}
+      <tr><td></td><td></td><td style="text-align:right"><b>${inv.taxable ? "Total before tax" : "Total"}</b></td><td style="text-align:right"><b>${cur(inv.currency)}${money(inv.total_cents)}</b></td></tr>
+      ${inv.taxable ? `<tr><td></td><td></td><td style="text-align:right">Sales tax</td><td style="text-align:right">${inv.qb_tax_cents != null ? money(inv.qb_tax_cents) : `<span class="muted">QuickBooks adds it</span>`}</td></tr>
+        ${inv.qb_total_cents != null ? `<tr><td></td><td></td><td style="text-align:right"><b>Total in QuickBooks</b></td><td style="text-align:right"><b>${money(inv.qb_total_cents)}</b></td></tr>` : ""}` : ""}
+    </tbody></table></div>
+    ${lines.some(l => !l.qb_item_id) ? `<div class="note warn">Pick a QuickBooks product/service for each cost line${ed ? " in the table above" : ""} before submitting.</div>` : ""}
+    ${inv.country_location && inv.countries ? `<div class="row" style="margin-top:8px"><span class="muted">Country where the job was done:</span>
+        <select id="iloc">${opts(inv.countries.map(l => [l.id, l.name]), inv.location_id, "Pick a country")}</select>
+        <button class="small ghost" id="ilocset">Save country</button>
+        ${inv.location_id ? "" : `<span class="tag warn">Needed before approval</span>`}</div>` : ""}
+    ${inv.countries_error ? `<div class="note bad">${h(inv.countries_error)}</div>` : ""}
+    ${inv.country_location && !inv.location_id && inv.status === "submitted" ? `<div class="note warn">No country picked yet. ${inv.countries
+        ? "Pick it above and click Save country, then it can be approved." : "Accounting needs to pick it before this can be approved."}</div>` : ""}
+    ${!inv.qb_invoice_id ? `<div class="row" style="margin-top:8px"><span class="muted">Custom invoice number:</span>
+      ${ed ? `<input id="inum" maxlength="21" style="width:12em" value="${h(inv.inv_number || "")}" placeholder="Next in the run">
+        <button class="small ghost" id="inumset">Save number</button>
+        <span class="muted">${inv.inv_number ? "Custom number." : "Empty = billing's next number, given at approval. Type one only when the customer needs another format."}</span>`
+        : `<b>${h(inv.inv_number || "next in the run, given at approval")}</b>${inv.inv_number && inv.status === "submitted" ? ` <span class="tag warn">Custom number</span>` : ""}`}</div>` : ""}
+    <div class="row" style="margin-top:8px"><span class="muted">Invoice date:</span>
+      ${ed ? `<input type="date" id="idate" value="${h(inv.invoice_date || "")}"> <button class="small ghost" id="idset">Save date</button>
+        <span class="muted">${inv.invoice_date ? "" : "Empty = the day it is approved."}</span>`
+        : `<b>${h(inv.invoice_date || "the day it is approved")}</b>`}</div>
+    <div class="muted" style="white-space:pre-line;margin-top:6px">Message on invoice: ${h(inv.memo || "")}</div>
+    ${!inv.supplemental && ed ? `<div class="row"><button class="small ghost" id="iaddj">Add jobs</button>
+       <span class="muted">Ready to bill jobs for the same customer, company and office</span></div>` : ""}
+    ${!inv.supplemental && ed && jobs.length > 1 ? `<div class="row"><span class="muted">Remove a job from this invoice:</span>
+       ${jobs.map(j => `<button class="small ghost irm" data-j="${h(j)}">${h(j)}</button>`).join("")}</div>` : ""}
+    ${inv.correction ? corrCard(inv) : ""}
+    <div class="row" id="iact">
+      ${c.submit ? `<button id="isub">Submit for approval</button>` : ""}
+      ${c.approve ? `<button id="iapp">Approve and send to QuickBooks</button>` : ""}
+      ${c.send_back ? `<button class="ghost" id="iback">Send back</button>` : ""}
+      ${c.retry ? `<button id="iret">Try again</button>` : ""}
+      ${c.recheck ? `<button class="ghost" id="ichk">Check again</button>` : ""}
+      ${c.add_charge ? `<button class="ghost" id="iadd">${inv.supplemental ? "Add another charge" : "Add charge (supplemental invoice)"}</button>` : ""}
+      ${c.change_sent ? `<button class="ghost" id="ichg">Change number, date, P.O. or installation</button>` : ""}
+      ${c.correct ? `<button class="ghost" id="icorr">Correct lines or discount</button>` : ""}
+      ${c.void ? `<button class="danger" id="ivoid">Void</button>` : ""}
+      ${c.cancel ? `<button class="danger" id="ican">Cancel draft</button>` : ""}
+      <a class="btn ghost" href="#/queue">Back to Ready to bill</a>
+    </div>
+    <div id="imsg"></div>
+    <h3>History</h3>
+    <table><tbody>${inv.events.map(e => `<tr><td class="muted" style="white-space:nowrap">${when(e.at)}</td><td>${h(e.actor || "")}</td>
+      <td>${h(e.action)}${e.detail ? `<div class="muted">${h(Object.entries(e.detail).filter(([k, v]) => k !== "edit" && v !== null).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join("; ") : v}`).join(" · "))}</div>` : ""}</td></tr>`).join("")}</tbody></table>`;
+  const run = async (action, body = {}) => {
+    $$("#iact button").forEach(b => b.disabled = true);
+    try { await api(`/api/invoices/${id}/${action}`, body); await route(); }
+    catch (err) { await route(); $("#imsg").innerHTML = errorNote(err); }
+  };
+  const ask = (label, cb) => {
+    $("#imsg").innerHTML = `<div class="card"><label class="f">${h(label)} <input id="iask"></label>
+      <div class="row"><button id="iok">OK</button><button class="ghost" id="ino">Close</button></div></div>`;
+    $("#imsg").scrollIntoView({ block: "center" });
+    $("#iask").focus();
+    $("#ino").onclick = () => { $("#imsg").innerHTML = ""; };
+    $("#iok").onclick = () => {
+      if (/needs changing/.test(label) && !$("#iask").value.trim()) { $("#iask").placeholder = "Type what needs changing first"; $("#iask").focus(); return; }
+      cb($("#iask").value);
+    };
+  };
+  if ($("#iaddj")) $("#iaddj").onclick = async () => {
+    let rows;
+    try { rows = await api(`/api/invoices/${id}/addable`); } catch (err) { $("#imsg").innerHTML = errorNote(err); return; }
+    $("#imsg").innerHTML = `<div class="card"><b>Add jobs to this invoice</b>
+      ${rows.length ? `<div class="muted">Priced Ready to bill jobs for ${h(inv.customer_name)}, ${h(inv.company)}, office ${h(inv.office)}.
+        A job that still needs a price shows up here once it is priced.</div>
+        <table style="margin-top:8px"><tbody>${rows.map(r => `<tr><td><input type="checkbox" class="ajr" value="${r.row_id}" aria-label="Tick"></td>
+          <td class="jobno">${h(r.job_number)}</td><td>${h(r.scope)}</td><td>${h(r.job_date || "")}</td><td>${r.share_pct}%</td>
+          <td style="text-align:right">${cur(r.currency)}${money(r.amount_cents)}</td></tr>`).join("")}</tbody></table>
+        <div class="row"><button id="ajok">Add ticked jobs</button><button class="ghost" id="ajno">Close</button></div>`
+      : `<div class="muted" style="margin-top:6px">No other priced Ready to bill jobs for this customer, company and office.
+        If the job you want shows "Needs price" on Ready to bill, price it first.</div>
+        <div class="row"><button class="ghost" id="ajno">Close</button></div>`}</div>`;
+    $("#imsg").scrollIntoView({ block: "center" });
+    $("#ajno").onclick = () => { $("#imsg").innerHTML = ""; };
+    if ($("#ajok")) $("#ajok").onclick = () => {
+      const picked = $$(".ajr").filter(c => c.checked).map(c => Number(c.value));
+      if (!picked.length) return;
+      run("add-jobs", { rows: picked });
+    };
+  };
+  if ($("#isub")) $("#isub").onclick = () => run("submit");
+  if ($("#iapp")) $("#iapp").onclick = () => run("approve");
+  if ($("#iback")) $("#iback").onclick = () => ask("What needs changing?", v => run("send-back", { note: v }));
+  if ($("#iret")) $("#iret").onclick = () => run("retry");
+  if ($("#ichk")) $("#ichk").onclick = () => run("recheck");
+  if ($("#ivoid")) $("#ivoid").onclick = () => ask("Reason for voiding (the invoice is voided in QuickBooks too, and its jobs go back to Ready to bill)", v => run("void", { reason: v }));
+  if ($("#ican")) $("#ican").onclick = () => ask("Reason (optional)", v => run("cancel", { reason: v }));
+  if ($("#iref")) $("#iref").onclick = () => run("refresh");
+  // One form for adding a charge, and for changing a charge already on a supplemental draft (old = that line).
+  const chargeForm = old => {
+    const title = old ? "Change this charge" : inv.supplemental ? "Another charge" : "Extra charge on a job that is already invoiced";
+    $("#imsg").innerHTML = `<div class="card"><b>${title}</b>
+      <div class="muted">${inv.supplemental ? "" : "This starts a new invoice with its own number for the same customer. This invoice is not changed."}</div>
+      <div class="grid" style="margin-top:8px">
+        <label class="f">Job <select id="acj">${jobs.map(j => `<option ${old && old.job_number === j ? "selected" : ""}>${h(j)}</option>`).join("")}</select></label>
+        <label class="f">What it is for <input id="acd" placeholder="Additional test: Sulfur"></label>
+        <label class="f">QuickBooks product/service <select id="aci">${(inv.items || []).map(i => `<option value="${h(i.id)}" ${old && String(old.qb_item_id) === String(i.id) ? "selected" : ""}>${h(i.name)}</option>`).join("")}</select></label>
+        <label class="f">Amount ($) <input id="aca" inputmode="decimal"></label>
+        <label class="f">Note (optional) <input id="acr" placeholder="Customer asked on 11/26"></label>
+      </div>
+      <div class="row"><button id="acok">${old ? "Save" : "Add"}</button><button class="ghost" id="acno">Close</button></div></div>`;
+    if (old) {
+      $("#acd").value = old.description.replace(old.job_number + " ", "");
+      $("#aca").value = (old.amount_cents / 100).toFixed(2);
+    }
+    $("#imsg").scrollIntoView({ block: "center" });
+    $("#acno").onclick = () => { $("#imsg").innerHTML = ""; };
+    $("#acok").onclick = async () => {
+      const body = { job_number: $("#acj").value, description: $("#acd").value,
+                     qb_item_id: $("#aci").value, amount: $("#aca").value, reason: $("#acr").value };
+      try {
+        const r = old ? await api(`/api/invoices/${id}/edit-charge`, { ...body, position: old.position })
+                      : await api(`/api/invoices/${id}/add-charge`, body);
+        location.hash = "#/invoice/" + r.id; await route();
+      } catch (err) { $("#imsg").insertAdjacentHTML("beforeend", errorNote(err)); }
+    };
+  };
+  if ($("#iadd")) $("#iadd").onclick = () => chargeForm(null);
+  $$(".iec").forEach(b => b.onclick = () => chargeForm(lines.find(l => l.position === Number(b.dataset.p))));
+  $$(".irc").forEach(b => b.onclick = () => run("remove-charge", { position: Number(b.dataset.p) }));
+  if ($("#idset")) $("#idset").onclick = () => run("date", { date: $("#idate").value });
+  if ($("#inumset")) $("#inumset").onclick = () => run("number", { number: $("#inum").value });
+  if ($("#ilocset")) $("#ilocset").onclick = () => run("location", { location_id: $("#iloc").value });
+  $$(".icost").forEach(s => s.onchange = () => s.value && run("cost-item", { job_number: s.dataset.j, cost_id: s.dataset.c, qb_item_id: s.value }));
+  // A changed line is kept with that customer's price for the job (Ed, 2026-12-02).
+  $$(".ils").forEach(b => b.onclick = () => {
+    const tr = b.closest("tr");
+    run("edit-line", { position: Number(b.dataset.p), description: $(".ild", tr).value, qb_item_id: $(".ili", tr).value, amount: $(".ila", tr).value });
+  });
+  if ($("#idset2")) $("#idset2").onclick = () => run("discount", { kind: $("#idk").value, value: $("#idv").value });
+  $$(".irm").forEach(b => b.onclick = () => run("remove-job", { job_number: b.dataset.j }));
+  // Changing an invoice already in QuickBooks (Ed, 2026-12-02).
+  if ($("#ichg")) $("#ichg").onclick = () => {
+    $("#imsg").innerHTML = `<div class="card"><b>Change invoice ${h(inv.qb_doc_number || "")} in QuickBooks</b>
+      <div class="muted">Saved straight to the same invoice in QuickBooks. A new invoice number is also written to the job log. If the customer already has the invoice, resend it from QuickBooks.</div>
+      <div class="grid" style="margin-top:8px">
+        <label class="f">Invoice number <input id="cgn" maxlength="21" value="${h(inv.qb_doc_number || inv.inv_number || "")}"></label>
+        <label class="f">Invoice date <input type="date" id="cgd" value="${h(inv.invoice_date || "")}"></label>
+        <label class="f">Customer ref # / PO <input id="cgp" value="${h(inv.customer_ref || "")}"></label>
+        <label class="f">Installation/Port <input id="cgi" value="${h(inv.installation || "")}"></label>
+        ${inv.country_location && inv.countries ? `<label class="f">Country <select id="cgc">${opts(inv.countries.map(l => [l.id, l.name]), inv.location_id, "Pick a country")}</select></label>` : ""}
+        <label class="f wide">Reason <input id="cgr" placeholder="Customer asked for the October date"></label>
+      </div>
+      <div class="row"><button id="cgok">Save to QuickBooks</button><button class="ghost" id="cgno">Close</button></div></div>`;
+    $("#imsg").scrollIntoView({ block: "center" });
+    $("#cgno").onclick = () => { $("#imsg").innerHTML = ""; };
+    $("#cgok").onclick = () => run("change-sent", { doc_number: $("#cgn").value, invoice_date: $("#cgd").value, customer_ref: $("#cgp").value,
+      installation: $("#cgi").value, reason: $("#cgr").value, ...($("#cgc") ? { location_id: $("#cgc").value } : {}) });
+  };
+  if ($("#icorr")) $("#icorr").onclick = () => run("correct");
+  $$(".ccs").forEach(b => b.onclick = () => {
+    const tr = b.closest("tr");
+    run("corr-line", { position: Number(b.dataset.p), description: $(".ccd", tr).value, qb_item_id: $(".cci", tr).value, amount: $(".cca", tr).value });
+  });
+  if ($("#ccdset")) $("#ccdset").onclick = () => run("corr-discount", { kind: $("#ccdk").value, value: $("#ccdv").value });
+  if ($("#ccsub")) $("#ccsub").onclick = () => run("corr-submit", { reason: $("#ccr").value });
+  if ($("#ccapp")) $("#ccapp").onclick = () => run("corr-approve");
+  if ($("#ccback")) $("#ccback").onclick = () => ask("What needs changing?", v => run("corr-send-back", { note: v }));
+  if ($("#cccan")) $("#cccan").onclick = () => run("corr-cancel");
+}
+
+// A correction of an invoice in QuickBooks: lines, amounts and discount. QuickBooks changes only when it is approved.
+function corrCard(inv) {
+  const k = inv.correction, c = inv.can, ed = c.corr_edit, cur0 = inv.currency;
+  return `<div class="card" style="margin-top:12px"><h3>Correction ${k.state === "submitted" ? "waiting for approval" : "being prepared"}</h3>
+    <div class="muted">Not in QuickBooks yet. When an Accounting Manager approves it, the same invoice ${h(inv.qb_doc_number || "")} is updated in QuickBooks and read back.
+      ${k.paid_cents ? `<b>${money(k.paid_cents)} is already paid, so the total can't change.</b>` : ""}</div>
+    <div class="scroll"><table style="margin-top:8px"><thead><tr><th>Job #</th><th>Description</th><th>Product/service</th><th style="text-align:right">Amount</th></tr></thead><tbody>
+    ${k.lines.map(l => `<tr><td class="jobno">${h(l.job_number)}</td>
+      <td>${ed ? `<input class="ccd" value="${h(l.description.replace(l.job_number + " ", ""))}" style="width:100%" aria-label="Description">` : h(l.description.replace(l.job_number + " ", ""))}</td>
+      <td>${ed && inv.items ? `<select class="cci" aria-label="Product/service">${opts(inv.items.map(x => [x.id, x.name]), l.qb_item_id, "Pick a product/service")}</select>` : h(l.qb_item_name || "")}</td>
+      <td style="text-align:right;white-space:nowrap">${ed ? `<input class="cca" value="${(l.amount_cents / 100).toFixed(2)}" size="9" inputmode="decimal" style="text-align:right" aria-label="Amount">
+        <button class="small ghost ccs" data-p="${l.position}">Save</button>` : money(l.amount_cents)}</td></tr>`).join("")}
+    <tr><td></td><td></td><td style="text-align:right">Subtotal</td><td style="text-align:right">${money(k.subtotal_cents)}</td></tr>
+    <tr><td></td><td></td><td style="text-align:right">${ed && (inv.discount_allowed || k.discount_cents) ? `Discount <select id="ccdk" aria-label="Discount type"><option value="pct" ${k.discount_kind !== "amt" ? "selected" : ""}>%</option><option value="amt" ${k.discount_kind === "amt" ? "selected" : ""}>$</option></select>
+        <input id="ccdv" size="7" inputmode="decimal" style="text-align:right" aria-label="Discount" value="${k.discount_kind === "pct" ? h(k.discount_value) : k.discount_kind === "amt" ? (k.discount_value / 100).toFixed(2) : ""}" placeholder="none">
+        <button class="small ghost" id="ccdset">Save</button>` : "Discount"}</td><td style="text-align:right">${k.discount_cents ? "&minus;" + money(k.discount_cents) : ""}</td></tr>
+    <tr><td></td><td></td><td style="text-align:right"><b>New total</b> <span class="muted">(was ${money(k.was_total_cents)})</span></td><td style="text-align:right"><b>${cur(cur0)}${money(k.total_cents)}</b></td></tr>
+    </tbody></table></div>
+    ${ed ? `<label class="f wide">Reason <input id="ccr" value="${h(k.reason || "")}" placeholder="Customer was quoted 250 for sampling"></label>` : k.reason ? `<div>Reason: ${h(k.reason)}</div>` : ""}
+    <div class="row">
+      ${ed ? `<button id="ccsub">Submit correction for approval</button>` : ""}
+      ${c.corr_approve ? `<button id="ccapp">Approve and update QuickBooks</button>` : ""}
+      ${c.corr_send_back ? `<button class="ghost" id="ccback">Send back</button>` : ""}
+      ${c.corr_cancel ? `<button class="danger" id="cccan">Cancel correction</button>` : ""}
+    </div></div>`;
+}
+
+/* ---------- invoice history ---------- */
+const iState = { office: "", company: "", month: "", status: "", q: "" };
+async function pageInvoices(sec) {
+  const statuses = [["submitted", "Waiting for approval"], ["draft", "Draft"], ["confirmed", "Confirmed"], ["mismatch", "Total mismatch"],
+                    ["send_failed", "Send failed"], ["voided", "Voided"], ["cancelled", "Cancelled"]];
+  sec.innerHTML = `<h2>Invoices</h2>
+    <div class="grid">
+      <label class="f">Search <input id="iq" value="${h(iState.q)}" placeholder="Customer, job #, invoice #"></label>
+      <label class="f">Status <select id="is">${opts(statuses, iState.status, "Any")}</select></label>
+      <label class="f">Office <select id="io">${officeOpts(iState.office, "All my offices")}</select></label>
+      <label class="f">QuickBooks company <select id="ic">${companyOpts(iState.company, "All")}</select></label>
+      <label class="f">Month built <input id="im" type="month" value="${h(iState.month)}"></label>
+    </div>
+    <div id="ilist" class="scroll" style="margin-top:12px"><div class="empty">Loading…</div></div>`;
+  let timer;
+  const load = async () => {
+    Object.assign(iState, { q: $("#iq").value.trim(), status: $("#is").value, office: $("#io").value, company: $("#ic").value, month: $("#im").value });
+    const list = await api("/api/invoices?" + new URLSearchParams(iState));
+    $("#ilist").innerHTML = list.length ? `<table><thead><tr><th>Invoice #</th><th>Built</th><th>Customer</th><th>Office</th><th>Company</th><th>Jobs</th>
+      <th style="text-align:right">Amount</th><th>Status</th></tr></thead><tbody>${list.map(i => `
+      <tr class="click" data-id="${i.id}"><td>${i.qb_doc_number || i.inv_number ? `<b>${h(i.qb_doc_number || i.inv_number)}</b>` : `<span class="muted">Not numbered yet</span>`}
+          <div class="muted mono" style="font-size:12px">${h(i.ref)}</div></td>
+        <td>${when(i.built_at)}</td><td>${h(i.customer_name)}</td><td>${h(i.office)}</td><td>${h(i.company)}</td>
+        <td class="mono">${h(i.jobs.join(", "))}</td><td style="text-align:right">${money(i.total_cents)}</td>
+        <td>${statusTag(i.status, i.status_label)}${i.open_changes ? ` <span class="tag bad">Changed in QuickBooks</span>` : ""}</td></tr>`).join("")}
+      </tbody></table>` : `<div class="empty">No invoices match.</div>`;
+    $$("tr.click", sec).forEach(tr => tr.onclick = () => { location.hash = "#/invoice/" + tr.dataset.id; });
+  };
+  $("#iq").oninput = () => { clearTimeout(timer); timer = setTimeout(load, 250); };
+  ["#is", "#io", "#ic", "#im"].forEach(s => $(s).onchange = load);
+  await load();
+}
+
+/* ---------- QuickBooks check ---------- */
+async function pageChanges(sec) {
+  const showAll = location.hash.includes("all");
+  const list = await api("/api/changes" + (showAll ? "?all=1" : ""));
+  sec.innerHTML = `<div class="head"><h2>QuickBooks check</h2>
+      <span class="muted">Differences between billing and QuickBooks: invoices changed, voided or deleted in QuickBooks, and job invoices made outside billing.</span></div>
+    <div class="row">${accts() ? `<button id="cnow">Run the check now</button>` : ""}
+      <a class="btn ghost" href="${showAll ? "#/changes" : "#/changes/all"}">${showAll ? "Show open only" : "Show resolved too"}</a>
+      <span class="muted" id="clast"></span></div>
+    <div id="cmsg"></div>
+    ${list.length ? `<table style="margin-top:10px"><thead><tr><th>Found</th><th>What</th><th>Invoice</th><th>Details</th><th></th></tr></thead><tbody>
+      ${list.map(x => `<tr><td class="muted">${when(x.found_at)}</td><td><span class="tag ${x.resolved_at ? "off" : "bad"}">${h(x.kind_label)}</span></td>
+        <td>${x.invoice_id ? `<a href="#/invoice/${x.invoice_id}">${h(x.qb_doc_number || x.ref)}</a><div class="muted">${h(x.customer_name || "")}</div>`
+             : `QuickBooks # ${h(x.qb_doc_number || "")}<div class="muted">${h(x.company)}</div>`}</td>
+        <td>${x.detail.map(d => `<div>${h(d)}</div>`).join("")}${x.resolved_at ? `<div class="muted">Resolved by ${h(x.resolved_by)}: ${h(x.resolution)}</div>` : ""}</td>
+        <td>${!x.resolved_at && accts() ? `<button class="small ghost cres" data-id="${x.id}">Mark resolved</button>` : ""}</td></tr>`).join("")}
+      </tbody></table>` : `<div class="empty">${showAll ? "Nothing found yet." : "Billing and QuickBooks match. Nothing to look at."}</div>`}`;
+  if ($("#cnow")) $("#cnow").onclick = async () => {
+    $("#cnow").disabled = true;
+    try { const r = await api("/api/admin/check-now", {}); await route();
+      flash($("#cmsg"), `Checked ${r.checked} invoices. ${r.new_differences} new difference(s).` + (r.errors.length ? " Problems: " + r.errors.join("; ") : ""), r.errors.length ? "warn" : "ok"); }
+    catch (err) { $("#cmsg").innerHTML = errorNote(err); $("#cnow").disabled = false; }
+  };
+  $$(".cres").forEach(b => b.onclick = () => {
+    $("#cmsg").innerHTML = `<div class="card"><label class="f">How was it resolved? <input id="cnote" placeholder="e.g. Fixed in QuickBooks and checked again"></label>
+      <div class="row"><button id="cok">Mark resolved</button></div></div>`;
+    $("#cok").onclick = async () => {
+      try { await api(`/api/changes/${b.dataset.id}/resolve`, { note: $("#cnote").value }); await route(); }
+      catch (err) { $("#cmsg").innerHTML = errorNote(err); }
+    };
+  });
+}
+
+/* ---------- price templates ---------- */
+const pState = { kind: "customer", register_id: "", customer_name: "", office: "", company: "" };
+async function pagePrices(sec) {
+  const edit = acct();
+  sec.innerHTML = `<div class="head"><h2>Price templates</h2>
+      <span class="muted">A scope can have several lines, one per QuickBooks product/service; together they fill in a job's billing lines, which the person pricing the job can change. Each price applies to jobs dated inside its range. A new price for the same scope and product ends the old one, so past jobs keep theirs.</span></div>
+    <div class="grid">
+      <label class="f">Prices for <select id="pk">${opts([["customer", "A customer"], ["office", "Office default (customers without their own price)"]], pState.kind)}</select></label>
+      <div class="f picker" id="pcw">Customer <input id="pcn" value="${h(pState.customer_name)}" placeholder="Type a customer name" autocomplete="off"><div class="results" id="pcr" hidden></div></div>
+      <label class="f" id="pow">Office <select id="po">${officeOpts(pState.office || ME.user.offices[0])}</select></label>
+      <label class="f">QuickBooks company <select id="pc">${companyOpts(pState.company, "All")}</select></label>
+    </div>
+    <div id="pwith" class="muted" style="margin-top:8px"></div>
+    <div id="plist" class="scroll" style="margin-top:10px"></div>
+    <div id="padd"></div>`;
+  const vis = () => { $("#pcw").hidden = pState.kind !== "customer"; $("#pow").hidden = pState.kind !== "office"; };
+  vis();
+  const load = async () => {
+    Object.assign(pState, { kind: $("#pk").value, office: $("#po").value, company: $("#pc").value });
+    vis();
+    if (pState.kind === "customer" && !pState.register_id) {
+      const withT = await api("/api/prices/customers");
+      $("#pwith").innerHTML = withT.length ? "Customers with prices: " + withT.map(c => `<button class="linkish pw" data-id="${c.register_id}" data-n="${h(c.customer_name)}">${h(c.customer_name)}</button>`).join(", ") : "";
+      $$(".pw").forEach(b => b.onclick = () => { pState.register_id = +b.dataset.id; pState.customer_name = b.dataset.n; $("#pcn").value = b.dataset.n; load(); });
+      $("#plist").innerHTML = `<div class="empty">Pick a customer.</div>`; $("#padd").innerHTML = ""; return;
+    }
+    $("#pwith").innerHTML = "";
+    const q = pState.kind === "customer" ? { register_id: pState.register_id } : { office: pState.office };
+    const lines = await api("/api/prices?" + new URLSearchParams({ ...q, company: pState.company }));
+    $("#plist").innerHTML = lines.length ? `<table><thead><tr><th>Company</th><th>Scope</th><th>QuickBooks item</th><th>Unit</th>
+      <th style="text-align:right">Rate (customer's currency)</th><th>From</th><th>To</th><th></th></tr></thead><tbody>${lines.map(l => `
+      <tr style="${l.ended ? "color:var(--muted)" : ""}"><td>${h(l.company)}</td><td>${h(l.scope_name)}</td><td>${h(l.qb_item_name)}</td><td>${h(l.unit)}</td>
+        <td style="text-align:right">${money(l.rate_cents)}</td><td>${h(l.eff_from)}</td><td>${h(l.eff_to || "open")}</td>
+        <td>${l.current ? `<span class="tag ok">In use today</span>` : l.ended ? `<span class="tag off">Ended</span>` : `<span class="tag">Future</span>`}
+          ${edit && !l.ended ? `<button class="small ghost pend" data-id="${l.id}">End</button>` : ""}
+          ${can("Admin") ? `<button class="small ghost pdel" data-id="${l.id}">Delete</button>` : ""}</td></tr>`).join("")}</tbody></table><div id="pdm"></div>`
+      : `<div class="empty">No prices yet${pState.kind === "customer" ? " for " + h(pState.customer_name) + ". Their jobs use the office default price, or are priced by hand" : ""}.</div>`;
+    $$(".pdel").forEach(b => b.onclick = async () => {
+      if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Click again to delete"; return; }
+      try { await api(`/api/prices/${b.dataset.id}/delete`, {}); load(); } catch (err) { $("#pdm").innerHTML = errorNote(err); }
+    });
+    $$(".pend").forEach(b => b.onclick = () => {
+      $("#padd").innerHTML = `<div class="card"><label class="f">Last day this price applies <input id="pet" type="date" value="${today()}"></label>
+        <div class="row"><button id="peok">End price</button></div><div id="pem"></div></div>`;
+      $("#peok").onclick = async () => { try { await api(`/api/prices/${b.dataset.id}/end`, { eff_to: $("#pet").value }); load(); } catch (err) { $("#pem").innerHTML = errorNote(err); } };
+    });
+    if (edit) addForm();
+  };
+  const addForm = () => {
+    $("#padd").innerHTML = `<div class="card"><h3>Add a price</h3><div class="grid">
+      <label class="f">QuickBooks company <select id="ac">${companyOpts(pState.company || "labs")}</select></label>
+      <label class="f">Job scope <select id="as">${opts(ME.scopes.filter(s => s.active).map(s => [s.id, s.name]), "", "Pick one")}</select></label>
+      <label class="f">QuickBooks item <select id="ai"><option>Loading…</option></select></label>
+      <label class="f">Unit <select id="au">${opts(ME.units.map(u => [u, u]), "per job")}</select></label>
+      <label class="f">Rate (in the customer's currency; office defaults are USD) <input id="ar" placeholder="0.00"></label>
+      <label class="f">Effective from <input id="af" type="date" value="${today()}"></label>
+      <label class="f">Effective to (optional) <input id="at" type="date"></label></div>
+      <div class="row"><button id="aok">Add price</button></div><div id="am"></div></div>`;
+    const items = () => api("/api/items?company=" + $("#ac").value).then(list => { $("#ai").innerHTML = opts(list.map(i => [i.id, i.name]), "", "Pick one"); })
+      .catch(err => { $("#am").innerHTML = errorNote(err); });
+    $("#ac").onchange = items; items();
+    $("#aok").onclick = async () => {
+      try {
+        await api("/api/prices", { ...(pState.kind === "customer" ? { register_id: pState.register_id } : { office: pState.office }),
+          company: $("#ac").value, scope_id: $("#as").value, qb_item_id: $("#ai").value, unit: $("#au").value,
+          rate: $("#ar").value, eff_from: $("#af").value, eff_to: $("#at").value });
+        await load(); flash($("#am"), "Price added.");
+      } catch (err) { $("#am").innerHTML = errorNote(err); }
+    };
+  };
+  $("#pk").onchange = load; $("#po").onchange = load; $("#pc").onchange = load;
+  let timer;
+  $("#pcn").oninput = () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const q = $("#pcn").value.trim(), box = $("#pcr");
+      if (!q) { box.hidden = true; return; }
+      const found = await api("/api/customers?q=" + encodeURIComponent(q)).catch(() => []);
+      box.innerHTML = found.length ? found.slice(0, 30).map(f => `<div data-id="${f.id}">${h(f.name)}</div>`).join("") : `<div class="muted">No match.</div>`;
+      box.hidden = false;
+      $$("div[data-id]", box).forEach(d => d.onmousedown = e => {
+        e.preventDefault(); box.hidden = true;
+        pState.register_id = +d.dataset.id; pState.customer_name = d.textContent; $("#pcn").value = d.textContent; load();
+      });
+    }, 220);
+  };
+  $("#pcn").onblur = () => setTimeout(() => { $("#pcr").hidden = true; }, 150);
+  await load();
+}
+
+/* ---------- admin ---------- */
+async function pageAdmin(sec) {
+  const [qb, users] = await Promise.all([api("/api/admin/quickbooks"), api("/api/admin/users")]);
+  const back = new URLSearchParams(location.hash.split("?")[1] || "").get("qbo");
+  const backErr = new URLSearchParams(location.hash.split("?")[1] || "").get("qbo_error");
+  const test = ME.auth_mode === "local";
+  sec.innerHTML = `<h2>Admin</h2>
+    ${backErr ? `<div class="note bad">${h(backErr)}</div>` : ""}
+    ${back ? (back === "declined" ? `<div class="note warn">QuickBooks access was not approved.</div>` : `<div class="note ok">Connected to QuickBooks company ${h(back)}.</div>`) : ""}
+    ${qb.background_error ? `<div class="note warn">Background work last failed: ${h(qb.background_error)}</div>` : ""}
+    <h3>QuickBooks</h3>
+    <div class="muted">${qb.qbo_mode === "fake" ? "Desktop test mode: a pretend QuickBooks, already set up." : `Using QuickBooks ${h(qb.qbo_mode)}.`}
+      Last check: ${qb.last_check ? `${when(qb.last_check.at)} by ${h(qb.last_check.by)}, ${qb.last_check.checked} invoices, ${qb.last_check.new_differences} new difference(s)` : "not run yet"}.</div>
+    ${qb.companies.map(c => `<div class="card" data-co="${h(c.key)}"><div class="head"><b>${h(c.key)}</b> <span>${h(c.name)}</span>
+        ${c.connection.connected ? `<span class="tag ok">Connected</span><span class="muted">${h(c.connection.connected_by || "")}</span>`
+          : `<span class="tag bad">Not connected</span>`}
+        ${qb.qbo_mode !== "fake" ? `<button class="small ghost qconn" data-co="${h(c.key)}">${c.connection.connected ? "Reconnect" : "Connect"}</button>`
+          + (c.connection.connected ? ` <button class="small ghost qdisc" data-co="${h(c.key)}">Disconnect</button>` : "") : ""}</div>
+      ${c.realm_problem ? `<div class="note bad"><b>Nothing will be sent to this company.</b> ${h(c.realm_problem)}</div>` : ""}
+      ${c.error ? `<div class="note bad">${h(c.error)}</div>` : ""}
+      <div style="margin-top:8px"><b>Printed invoice fields</b>
+        <div class="muted">The QuickBooks custom field each value goes in, by its name in this company. Leave a name empty to skip it.
+          Billing learns a field from QuickBooks once one invoice there has a value in it.</div>
+        <div class="grid">${Object.entries(c.field_roles || {}).map(([role, label]) => {
+          const f = (c.fields || {})[role];
+          return `<label class="f">${h(label)} <input class="qfield" data-role="${role}" value="${h((c.field_names || {})[role] || "")}">
+            <span class="muted">${(c.field_names || {})[role] ? (f ? (f.dropdown ? "Dropdown in QuickBooks: billing sends only option numbers, other values are left blank" : "Found in QuickBooks") : "Not found in QuickBooks yet") : "Not used"}</span></label>`;
+        }).join("")}</div>
+        ${(c.field_names || {}).location ? `<div class="muted" style="margin-top:6px">${h((c.field_names || {}).location)} value for each office. For a QuickBooks dropdown, type the option's
+          number (1 = first option in the list); text works only in a text field:</div><div class="grid">${Object.entries(c.location_values || {}).map(([o, v]) =>
+          `<label class="f">${h(officeName(o))} <input class="qlocv" data-office="${h(o)}" value="${h(v)}"></label>`).join("")}</div>` : ""}
+        ${(c.custom_fields || []).length ? `<div class="muted">Fields seen in QuickBooks: ${(c.custom_fields || []).map(f => h(f.name)).join(", ")}</div>` : ""}
+      </div>
+      ${c.qb_items ? `<div style="margin-top:8px"><b>Products/services billing offers</b>
+        <div class="muted">Only ticked items show in billing's dropdowns for ${h(c.key)}. ${c.allowed_items ? `${c.allowed_items.length} of ${c.qb_items.length} allowed.` : `No list set: all ${c.qb_items.length} are offered.`}
+          Lines that already use an item keep it.</div>
+        <div class="row"><button class="small ghost qiall" type="button">Tick all</button><button class="small ghost qinone" type="button">Untick all</button>
+          <input class="qifind" placeholder="Filter the list" style="width:14em"></div>
+        <div class="qitems" style="columns:3 16em;margin-top:6px">${c.qb_items.map(i => `<label style="display:block;break-inside:avoid"><input type="checkbox" class="qitem" value="${h(i.id)}"
+          ${!c.allowed_items || c.allowed_items.includes(i.id) ? "checked" : ""}> ${h(i.name)}</label>`).join("")}</div></div>` : ""}
+      ${c.qb_locations ? `<div class="grid" style="margin-top:8px">
+        ${c.country_location ? `<div class="f wide muted">Locations in ${h(c.key)} are countries. Accounting picks the country on each invoice.</div>`
+          : ME.offices.map(o => `<label class="f">Location for ${h(o.name)} <select class="qloc" data-office="${o.code}">${opts(c.qb_locations.map(l => [l.id, l.name]), (c.locations[o.code] || {}).qb_location_id, "Not set")}</select></label>`).join("")}
+        <label class="f">Tax code on lines (offices not taxed) <select class="qtax">${opts([["none", "None: tax-exempt, send no tax code"], ...c.qb_tax_codes.map(t => [t.id, t.name])], c.tax_code)}</select></label>
+        ${c.tax_code !== "none" ? `<label class="f">Tax code on taxed offices' lines <select class="qtaxable">${opts(c.qb_tax_codes.map(t => [t.id, t.name]), c.taxable_code)}</select></label>
+        <div class="f">Offices whose invoices are taxed (QuickBooks works out the tax on every line)<div class="checks">${ME.offices.map(o => `<label><input type="checkbox" class="qtxo" value="${o.code}" ${c.taxable[o.code] ? "checked" : ""}> ${h(o.name)}</label>`).join("")}</div></div>` : ""}
+        <label class="f">Non-US company (tax excluded) <select class="qglob">${opts([["0", "No"], ["1", "Yes"]], c.global_tax ? "1" : "0")}</select></label>
+        <div class="f wide muted">Costs from the job log (shipping, mileage...) get their product/service from Accounting on each draft invoice. In labs the Wilmington office's Location is called "LA".</div>
+      </div><div class="row"><button class="small qsave" data-co="${h(c.key)}">Save ${h(c.key)}</button></div><div class="qmsg"></div>` : ""}</div>`).join("")}
+    <h3>Invoice numbers</h3>
+    ${qb.numbers.mode === "billing" ? `<div class="muted">Billing numbers each invoice when it is approved.
+        Numbers go AA001 to AA999, then AB001, and never restart.
+        Both QuickBooks companies need "Custom transaction numbers" turned on.</div>
+      <table style="margin-top:8px"><thead><tr><th>Company</th><th>Office</th><th>Next number</th><th></th></tr></thead><tbody>
+      ${qb.numbers.runs.map(r => `<tr><td>${h(r.company_name)}</td><td>${h(r.office_name)}</td>
+        <td><input class="nnext mono" data-run="${h(r.run)}" value="${h(r.next)}" size="12"></td>
+        <td><button class="small ghost nset" data-run="${h(r.run)}">Set</button></td></tr>`).join("")}</tbody></table><div id="nmsg"></div>`
+      : `<div class="muted">QuickBooks numbers invoices itself.</div>`}
+    <h3>People and offices</h3>
+    <div class="muted">Roles (Manager, Accounting, Accounting Manager, Admin) are set in Microsoft Entra. Accounting prepares invoices; Accounting Manager approves and voids them; someone with both may approve their own. Offices are set here. Accounting sees and bills the offices listed.</div>
+    <table style="margin-top:8px"><thead><tr><th>Person</th><th>Offices</th><th>Last seen</th></tr></thead><tbody>
+      ${users.map(u => `<tr><td>${h(u.name || "")}<div class="muted">${h(u.email)}</div></td><td>${h(u.offices.join(", "))}</td><td class="muted">${when(u.last_seen)}</td></tr>`).join("")}
+    </tbody></table>
+    <div class="grid" style="margin-top:8px"><label class="f">Sign-in email <input id="ue"></label>
+      <div class="f">Offices<div class="checks">${ME.offices.map(o => `<label><input type="checkbox" class="uo" value="${o.code}"> ${h(o.name)}</label>`).join("")}</div></div></div>
+    <div class="row"><button id="usave" class="small">Save person</button></div><div id="umsg"></div>
+    ${test ? `<h3>Test tools <span class="test">Test mode</span></h3>
+      <div class="muted">Things that happen outside billing, so the safeguards can be tried. Pick an invoice that has been sent.</div>
+      <div class="row"><select id="tinv"><option value="">Loading…</option></select></div>
+      <div class="row">
+        <button class="small ghost tt" data-t="qb-edit">Change it in QuickBooks (+$25)</button>
+        <button class="small ghost tt" data-t="qb-void">Void it in QuickBooks</button>
+        <button class="small ghost tt" data-t="qb-delete">Delete it in QuickBooks</button>
+        <button class="small ghost tt" data-t="simulate-webhook">Send the QuickBooks change notice</button></div>
+      <div class="row">
+        <button class="small ghost tt" data-t="qb-pay">Mark it paid in QuickBooks</button>
+        <button class="small ghost tt" data-t="sgd-customer">Acme Marine in labs-sg: switch SGD / USD</button>
+        <button class="small ghost tt" data-t="qb-tax-next">Next invoice: QuickBooks adds tax</button>
+        <button class="small ghost tt" data-t="qb-fail-next">Next send: no answer (timeout)</button>
+        <button class="small ghost tt" data-t="qb-no-number-next">Next invoice: QuickBooks gives no number</button>
+        <button class="small ghost tt" data-t="qb-set-number">Type its number in QuickBooks</button>
+        <button class="small ghost tt" data-t="qb-manual">Make a job invoice by hand in QuickBooks</button>
+        <button class="small ghost tt" data-t="joblog-change">Change a cost on H26A012 in the job log</button>
+        <button class="small ghost tt" data-t="add-job">Add a sample Ready to bill job</button></div>
+      <div id="tmsg"></div>` : ""}`;
+  $$(".qconn").forEach(b => b.onclick = async () => {
+    try { const r = await api("/api/admin/qbo-connect", { company: b.dataset.co }); location.href = r.url; }
+    catch (err) { $(".qmsg", b.closest(".card")).innerHTML = errorNote(err); }
+  });
+  $$(".qdisc").forEach(b => b.onclick = async () => {
+    if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Click again to disconnect"; return; }
+    try { await api("/api/admin/qbo-disconnect", { company: b.dataset.co }); location.reload(); }
+    catch (err) { $(".qmsg", b.closest(".card")).innerHTML = errorNote(err); }
+  });
+  $$(".qiall").forEach(b => b.onclick = () => $$(".qitem", b.closest(".card")).forEach(x => { if (x.parentNode.style.display !== "none") x.checked = true; }));
+  $$(".qinone").forEach(b => b.onclick = () => $$(".qitem", b.closest(".card")).forEach(x => { if (x.parentNode.style.display !== "none") x.checked = false; }));
+  $$(".qifind").forEach(f => f.oninput = () => $$(".qitem", f.closest(".card")).forEach(x =>
+    x.parentNode.style.display = x.parentNode.textContent.toLowerCase().includes(f.value.toLowerCase()) ? "" : "none"));
+  $$(".qsave").forEach(b => b.onclick = async () => {
+    const card = b.closest(".card");
+    const body = { company: b.dataset.co, tax_code: $(".qtax", card).value, global_tax: $(".qglob", card).value === "1", locations: {}, cost_items: {} };
+    $$(".qloc", card).forEach(s => body.locations[s.dataset.office] = s.value);
+    if ($(".qfield", card)) { body.field_names = {}; $$(".qfield", card).forEach(x => body.field_names[x.dataset.role] = x.value); }
+    if ($(".qlocv", card)) { body.location_values = {}; $$(".qlocv", card).forEach(x => body.location_values[x.dataset.office] = x.value); }
+    if ($(".qitem", card)) {
+      const all = $$(".qitem", card), on = all.filter(x => x.checked).map(x => x.value);
+      body.allowed_items = on.length === all.length ? null : on;
+    }
+    if ($(".qtaxable", card)) { body.taxable_code = $(".qtaxable", card).value; body.taxable = {}; $$(".qtxo", card).forEach(x => body.taxable[x.value] = x.checked); }
+    try { await api("/api/admin/quickbooks", body); flash($(".qmsg", card), "Saved."); }
+    catch (err) { $(".qmsg", card).innerHTML = errorNote(err); }
+  });
+  $$(".nset").forEach(b => b.onclick = async () => {
+    try { await api("/api/admin/numbers", { run: b.dataset.run, next: $(`.nnext[data-run="${b.dataset.run}"]`).value }); flash($("#nmsg"), "Saved."); }
+    catch (err) { $("#nmsg").innerHTML = errorNote(err); }
+  });
+  $("#usave").onclick = async () => {
+    try { await api("/api/admin/users", { email: $("#ue").value, offices: $$(".uo:checked").map(c => c.value) }); await route(); }
+    catch (err) { $("#umsg").innerHTML = errorNote(err); }
+  };
+  if (test) {
+    const sent = (await api("/api/invoices")).filter(i => i.qb_invoice_id);
+    $("#tinv").innerHTML = sent.length ? sent.map(i => `<option value="${i.id}">QuickBooks # ${h(i.qb_doc_number)} · ${h(i.customer_name)} · ${money(i.total_cents)} · ${h(i.status_label)}</option>`).join("")
+      : `<option value="">No invoice has been sent yet</option>`;
+    $$(".tt").forEach(b => b.onclick = async () => {
+      try {
+        const r = await api("/api/test/" + b.dataset.t, { invoice_id: $("#tinv").value });
+        ME.counts = (await api("/api/me")).counts; renderNav("#/admin");
+        flash($("#tmsg"), "Done: " + b.textContent + (r.job_number ? ` (${r.job_number})` : "") + (r.doc_number ? ` (QuickBooks # ${r.doc_number})` : "") + (r.currency ? `: now ${r.currency}` : "") + ".");
+      } catch (err) { $("#tmsg").innerHTML = errorNote(err); }
+    });
+  }
+}
+
+/* ---------- start ---------- */
+async function boot(go = true) {
+  ME = { auth_mode: "local" };
+  try { ME = await api("/api/me"); }
+  catch (err) { $("#main").innerHTML = `<section>${errorNote(err)}</section>`; return; }
+  renderWho();
+  if (go) route();
+}
+boot();
+</script>
+</body>
+</html>
