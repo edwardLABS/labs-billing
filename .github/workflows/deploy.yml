@@ -36,7 +36,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install
-        run: pip install -r requirements.txt pytest
+        run: pip install -r requirements.txt pytest pypdf
       - name: Run tests
         run: |
           timeout 300 python -m unittest tests.test_flow
