@@ -479,7 +479,7 @@ async function pageInvoice(sec, id) {
       ${ed ? `<input type="date" id="idate" value="${h(inv.invoice_date || "")}"> <button class="small ghost" id="idset">Save date</button>
         <span class="muted">${inv.invoice_date ? "" : "Empty = the day it is approved."}</span>`
         : `<b>${h(inv.invoice_date || "the day it is approved")}</b>`}</div>
-    <div class="muted" style="white-space:pre-line;margin-top:6px">Message on invoice: ${h(inv.memo || "")}</div>
+    <div class="muted" style="white-space:pre-line;margin-top:6px">${h(inv.memo || "")}</div>
     ${!inv.supplemental && ed ? `<div class="row"><button class="small ghost" id="iaddj">Add jobs</button>
        <span class="muted">Ready to bill jobs for the same customer, company and office</span></div>` : ""}
     ${!inv.supplemental && ed && jobs.length > 1 ? `<div class="row"><span class="muted">Remove a job from this invoice:</span>

@@ -581,13 +581,14 @@ def create_invoice(company, inv, request_id):
         "DepartmentRef": {"value": inv["location_id"]},
         "TxnDate": inv["txn_date"],
         "PrivateNote": REF_PREFIX + inv["ref"],
-        "CustomerMemo": {"value": inv["memo"][:1000]},
         "Line": _lines_body(inv),
     }
     if not fake():
         term = invoice_term(company, inv["customer_id"])
         if term:
             body["SalesTermRef"] = {"value": term}     # QuickBooks works out the due date from the term
+    if config.SEND_CUSTOMER_MEMO and body:
+        body["CustomerMemo"] = {"value": inv["memo"][:1000]}
     if inv.get("doc_number"):
         body["DocNumber"] = inv["doc_number"]          # billing's own number, e.g. INV-W-AA001
     else:
@@ -699,7 +700,7 @@ def update_invoice(company, qb_id, inv, memo=False):
         body["DueDate"] = (datetime.date.fromisoformat(inv["txn_date"]) + datetime.timedelta(days=days)).isoformat()
     if inv.get("doc_number") and inv["doc_number"] != current.get("DocNumber"):
         body["DocNumber"] = inv["doc_number"]
-    if memo:
+    if memo and config.SEND_CUSTOMER_MEMO:
         body["CustomerMemo"] = {"value": (inv.get("memo") or "")[:1000]}
     if fields or current.get("CustomField"):
         keep = {str(f.get("DefinitionId")): {k: f[k] for k in ("DefinitionId", "Name", "Type", "StringValue") if k in f}
