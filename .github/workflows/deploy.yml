@@ -1,4 +1,6 @@
 # Deploys this app to Azure whenever main changes (or on demand from the Actions tab).
+# A deploy takes the app down for a few minutes: push outside working hours unless Ed asks.
+# Put [skip ci] in the commit message to push without deploying.
 # Sign-in to Azure uses GitHub's own identity (OIDC): no password or key is stored anywhere.
 # The three IDs below are not secrets; they only say which Azure sign-in to use, and Azure
 # accepts it only from this repository's main branch, for the LABS web apps only.
@@ -54,20 +56,54 @@ jobs:
           client-id: ${{ env.AZURE_CLIENT_ID }}
           tenant-id: ${{ env.AZURE_TENANT_ID }}
           subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+      - name: One update at a time (wait while another LABS app is deploying or just deployed)
+        # All three apps share one small server (plan labs-qb-plan, 1 CPU). Ed, 2026-12-03:
+        # "process one update at a time". Waits until the other two apps have no deployment
+        # running or finished in the last 10 minutes, then goes ahead.
+        run: |
+          T=$(az account get-access-token --query accessToken -o tsv)
+          for i in $(seq 1 60); do
+            BUSY=""
+            for a in labs-joblog-d8761 labs-billing-d8761 labs-qb-d8761; do
+              [ "$a" = "$WEBAPP" ] && continue
+              J=$(curl -s -m 20 -H "Authorization: Bearer $T" "https://$a.scm.azurewebsites.net/api/deployments/latest" || true)
+              R=$(printf '%s' "$J" | python3 -c '
+          import json, sys, datetime as d
+          try:
+              x = json.load(sys.stdin)
+          except Exception:
+              print("unreachable"); sys.exit()
+          if not x.get("complete"):
+              print("deploying"); sys.exit()
+          t = (x.get("end_time") or x.get("received_time") or "")[:19]
+          try:
+              age = (d.datetime.now(d.timezone.utc) - d.datetime.fromisoformat(t + "+00:00")).total_seconds()
+          except Exception:
+              age = 9999
+          print("just-deployed" if age < 600 else "idle")')
+              [ "$R" = idle ] || BUSY="$BUSY $a=$R"
+            done
+            [ -z "$BUSY" ] && { echo "Other apps idle; going ahead."; exit 0; }
+            echo "$(date -u +%T) waiting:$BUSY"
+            sleep 30
+          done
+          echo "Other apps still busy after 30 minutes; not deploying. Re-run this workflow later."
+          exit 1
       - name: Deploy (Azure builds it, as before)
         uses: azure/webapps-deploy@v3
         with:
           app-name: ${{ env.WEBAPP }}
           package: app.zip
-      - name: Restart (otherwise the old code keeps running)
-        run: az webapp restart -n "$WEBAPP" -g "$RESOURCE_GROUP"
       - name: Wait until the app answers
         run: |
           URL="https://$WEBAPP.azurewebsites.net$HEALTH_PATH"
-          for i in $(seq 1 40); do
+          # The deploy recycles the container itself (no extra restart: each one costs minutes of
+          # CPU on the shared server). Give the old container time to stop before checking.
+          sleep 90
+          for i in $(seq 1 60); do
             CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$URL" || true)
             echo "try $i: HTTP $CODE"
             [ "$CODE" = 200 ] && { echo "App is up."; exit 0; }
             sleep 15
           done
-          echo "App did not come back within 10 minutes."; exit 1
+          echo "App did not come back within 15 minutes."; exit 1
