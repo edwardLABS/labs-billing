@@ -31,6 +31,9 @@
   button.ghost, a.btn.ghost { background:#fff; color:var(--accent); }
   button.danger { background:#fff; color:var(--bad); border-color:var(--bad); }
   button.small { padding:3px 9px; font-size:13px; }
+  .dbox { display:inline-flex; gap:4px; align-items:center; position:relative; }
+  .dbox .dpk { padding:5px 8px; line-height:1; }
+  .dbox .dpv { position:absolute; left:0; bottom:0; width:1px; height:1px; opacity:0; border:0; padding:0; pointer-events:none; }
   button:disabled { opacity:.5; cursor:default; }
   .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:10px; }
   label.f, div.f { display:grid; gap:3px; font-size:13px; color:var(--muted); }
@@ -83,7 +86,38 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const h = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
-const when = t => t ? new Date(t * 1000).toLocaleString([], { dateStyle:"medium", timeStyle:"short" }) : "";
+// Dates are shown as "25 Nov 2026" everywhere (Ed, 2026-12-03).
+const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const two = n => String(n).padStart(2, "0");
+const fmtDay = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ""); return m ? `${m[3]} ${MON[+m[2] - 1]} ${m[1]}` : (iso || ""); };
+const fmtMonth = ym => { const m = /^(\d{4})-(\d{2})$/.exec(ym || ""); return m ? `${MON[+m[2] - 1]} ${m[1]}` : (ym || ""); };
+const fmtDates = s => String(s ?? "").replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, d => fmtDay(d));
+const when = t => { if (!t) return ""; const d = new Date(t * 1000);
+  return `${two(d.getDate())} ${MON[d.getMonth()]} ${d.getFullYear()}, ${d.toLocaleTimeString([], { hour:"numeric", minute:"2-digit" })}`; };
+// Read a typed date ("25 Nov 2026", "25/11/2026" is NOT accepted to avoid US/UK mix-ups, "2026-11-25") as YYYY-MM-DD.
+const isoOf = text => {
+  const t = String(text || "").trim(); if (!t) return "";
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t); if (m) return `${m[1]}-${two(m[2])}-${two(m[3])}`;
+  m = /^(\d{1,2})[\s-]+([A-Za-z]{3})[A-Za-z]*\.?[\s,-]+(\d{2}|\d{4})$/.exec(t);
+  if (m) { const mo = MON.findIndex(x => x.toLowerCase() === m[2].toLowerCase());
+    if (mo >= 0) return `${m[3].length === 2 ? "20" + m[3] : m[3]}-${two(mo + 1)}-${two(m[1])}`; }
+  return t;   // the server says what is wrong with it
+};
+// A date box that shows and takes "25 Nov 2026", with a calendar button. Read it with isoOf($("#id").value).
+const dateInput = (id, iso) => `<span class="dbox"><input id="${id}" value="${h(fmtDay(iso))}" placeholder="25 Nov 2026" size="12" autocomplete="off"
+  ><button type="button" class="btn ghost dpk" data-for="${id}" title="Pick a date" aria-label="Pick a date">&#128197;</button
+  ><input type="date" class="dpv" data-for="${id}" tabindex="-1" aria-hidden="true"></span>`;
+document.addEventListener("click", e => {
+  const b = e.target.closest(".dpk"); if (!b) return;
+  const pick = b.parentElement.querySelector(".dpv"), box = document.getElementById(b.dataset.for);
+  const iso = isoOf(box.value); pick.value = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : "";
+  try { pick.showPicker(); } catch (_) { pick.focus(); pick.click(); }
+});
+document.addEventListener("change", e => {
+  if (!e.target.classList.contains("dpv")) return;
+  const box = document.getElementById(e.target.dataset.for); box.value = fmtDay(e.target.value);
+  box.dispatchEvent(new Event("change", { bubbles: true }));
+});
 const money = c => c == null ? "" : (c / 100).toLocaleString(undefined, { minimumFractionDigits:2, maximumFractionDigits:2 });
 // A currency label only when it isn't the usual USD (a few labs-sg customers are billed in SGD).
 const cur = c => c && c !== "USD" ? `${c} ` : "";
@@ -246,9 +280,9 @@ async function pageReports(sec) {
         <td style="text-align:right">${money(g.tax_cents)}</td><td style="text-align:right">${money(g.total_cents)}</td></tr>`).join("")}
       </tbody></table></div>
       <details style="margin-top:8px"><summary>The ${b.invoices.length} invoice(s)</summary><table><tbody>
-      ${b.invoices.map(x => `<tr><td><a href="#/invoice/${x.id}">${h(num(x))}</a></td><td>${h(x.invoice_date)}</td><td>${h(x.customer_name)}</td>
+      ${b.invoices.map(x => `<tr><td><a href="#/invoice/${x.id}">${h(num(x))}</a></td><td>${h(fmtDay(x.invoice_date))}</td><td>${h(x.customer_name)}</td>
         <td>${h(x.company)} · ${h(x.office)}</td><td style="text-align:right">${cur(x.currency)}${money(x.qb_total_cents ?? x.total_cents)}</td></tr>`).join("")}</tbody></table></details>`
-      : `<div class="empty">Nothing billed in ${h(b.month)}.</div>`}
+      : `<div class="empty">Nothing billed in ${h(fmtMonth(b.month))}.</div>`}
     ${p ? `<h3>Unpaid invoices by age</h3>
       <div class="muted">Billing's invoices with money still owed in QuickBooks, by days past the due date. Read from QuickBooks just now.</div>
       ${p.problems.map(x => `<div class="note bad">${h(x)}</div>`).join("")}
@@ -257,7 +291,7 @@ async function pageReports(sec) {
       ${p.invoices.length ? `<div class="scroll"><table style="margin-top:8px"><thead><tr><th>Invoice</th><th>Customer</th><th>Office</th><th>Due</th><th>Age</th>
         <th style="text-align:right">Owed</th></tr></thead><tbody>
         ${p.invoices.map(x => `<tr><td><a href="#/invoice/${x.id}">${h(num(x))}</a></td><td>${h(x.customer_name)}</td><td>${h(x.office_name)} · ${h(x.company)}</td>
-          <td>${h(x.due_date || "")}</td><td>${x.age === p.ages[0] ? h(x.age) : `<span class="tag ${x.age === p.ages[1] ? "warn" : "bad"}">${h(x.age)}</span>`}</td>
+          <td>${h(fmtDay(x.due_date))}</td><td>${x.age === p.ages[0] ? h(x.age) : `<span class="tag ${x.age === p.ages[1] ? "warn" : "bad"}">${h(x.age)}</span>`}</td>
           <td style="text-align:right">${cur(x.currency)}${money(x.balance_cents)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">Nothing unpaid.</div>`}` : ""}`;
   $("#rm").onchange = () => { rState.month = $("#rm").value; route(); };
 }
@@ -288,7 +322,7 @@ async function pageQueue(sec, msg) {
         return `<tr data-row="${r.row_id}">
           ${acct() ? `<td><input type="checkbox" class="qt" value="${r.row_id}" ${r.invoice || !priced ? "disabled" : ""} aria-label="Tick"></td>` : ""}
           <td class="jobno">${h(r.job_number)}</td><td>${h(r.customer_name)}${r.customer_ref ? `<div class="muted">Customer ref # / PO: ${h(r.customer_ref)}</div>` : ""}</td>
-          <td>${r.share_pct}%</td><td>${h(r.job_date || "")}</td><td>${h(r.scope)}${r.installation || r.location ? `<div class="muted">${h([r.location, r.installation].filter(Boolean).join(" · "))}</div>` : ""}</td>
+          <td>${r.share_pct}%</td><td>${h(fmtDay(r.job_date))}</td><td>${h(r.scope)}${r.installation || r.location ? `<div class="muted">${h([r.location, r.installation].filter(Boolean).join(" · "))}</div>` : ""}</td>
           <td style="text-align:right">${amount}${p && p.source === "manual" ? `<div class="muted">typed by hand</div>` : ""}</td>
           <td>${h(r.company)}</td><td>${h(r.office)}</td>
           <td>${r.invoice ? `<a href="#/invoice/${r.invoice.id}" class="tag">${h(r.invoice.ref)} · ${h(r.invoice.status)}</a>
@@ -439,13 +473,13 @@ async function pageInvoice(sec, id) {
     ${inv.status === "confirmed" ? `<div class="note ok">QuickBooks total matches: ${money(inv.qb_total_cents)}${inv.qb_tax_cents ? ` (${money(inv.total_cents)} plus ${money(inv.qb_tax_cents)} sales tax)` : ""}.
         ${inv.taxable && !inv.qb_tax_cents ? "QuickBooks added no sales tax; check the customer's tax status in QuickBooks." : ""}
         ${inv.joblog_done ? "Invoice # written to the job log." : `Writing the invoice # to the job log is waiting to retry${inv.joblog_error ? ": " + h(inv.joblog_error) : ""}.`}</div>` : ""}
-    ${inv.changes.filter(x => !x.resolved_at).map(x => `<div class="note bad"><b>${h({changed:"Changed", voided:"Voided", deleted:"Deleted", outside:"Made outside billing"}[x.kind])} in QuickBooks:</b> ${h((JSON.parse(x.detail || "[]")).join(" "))}
+    ${inv.changes.filter(x => !x.resolved_at).map(x => `<div class="note bad"><b>${h({changed:"Changed", voided:"Voided", deleted:"Deleted", outside:"Made outside billing"}[x.kind])} in QuickBooks:</b> ${h(fmtDates((JSON.parse(x.detail || "[]")).join(" ")))}
         <a href="#/changes">See QuickBooks check</a></div>`).join("")}
     ${inv.status === "submitted" && !c.approve && accts() ? `<div class="note warn">Waiting for an Accounting Manager to approve it.</div>` : ""}
     <div class="scroll"><table style="margin-top:12px"><thead><tr><th>Job #</th><th>Description</th><th>Product/service</th><th style="text-align:right">Amount</th></tr></thead><tbody>
       ${lines.map((l, i) => { const le = ed && !inv.supplemental && inv.items && ["service", "cost"].includes(l.kind);
         return `<tr data-p="${l.position}"><td class="jobno">${i === 0 || lines[i - 1].job_number !== l.job_number ? h(l.job_number)
-          + (l.service_date ? `<div class="muted" style="font-size:12px;font-family:inherit">${h(l.service_date)}</div>` : "") : ""}</td>
+          + (l.service_date ? `<div class="muted" style="font-size:12px;font-family:inherit">${h(fmtDay(l.service_date))}</div>` : "") : ""}</td>
         <td>${le ? `<input class="ild" value="${h(l.description.replace(l.job_number + " ", ""))}" style="width:100%" aria-label="Description">`
               : h(l.description.replace(l.job_number + " ", ""))}${inv.supplemental && ed ? ` <button class="small ghost iec" data-p="${l.position}">Edit</button>` : ""}${inv.supplemental && ed && lines.length > 1 ? ` <button class="small ghost irc" data-p="${l.position}">Remove</button>` : ""}</td>
         <td>${le || (ed && l.kind === "cost" && inv.items)
@@ -472,9 +506,9 @@ async function pageInvoice(sec, id) {
         <span class="muted">${inv.inv_number ? "Custom number." : "Empty = billing's next number, given at approval. Type one only when the customer needs another format."}</span>`
         : `<b>${h(inv.inv_number || "next in the run, given at approval")}</b>${inv.inv_number && inv.status === "submitted" ? ` <span class="tag warn">Custom number</span>` : ""}`}</div>` : ""}
     <div class="row" style="margin-top:8px"><span class="muted">Invoice date:</span>
-      ${ed ? `<input type="date" id="idate" value="${h(inv.invoice_date || "")}">
+      ${ed ? `${dateInput("idate", inv.invoice_date)}
         <span class="muted">${inv.invoice_date ? "" : "Empty = the day it is approved."}</span>`
-        : `<b>${h(inv.invoice_date || "the day it is approved")}</b>`}</div>
+        : `<b>${h(inv.invoice_date ? fmtDay(inv.invoice_date) : "the day it is approved")}</b>`}</div>
     <div class="muted" style="white-space:pre-line;margin-top:6px">${h(inv.memo || "")}</div>
     ${ed ? `<div class="row" style="justify-content:flex-end"><span class="muted" id="isavest"></span><button id="isaveall">Save changes</button></div>` : ""}
     ${!inv.supplemental && ed ? `<div class="row"><button class="small ghost" id="iaddj">Add jobs</button>
@@ -500,7 +534,7 @@ async function pageInvoice(sec, id) {
     <div id="imsg"></div>
     <h3>History</h3>
     <table><tbody>${inv.events.map(e => `<tr><td class="muted" style="white-space:nowrap">${when(e.at)}</td><td>${h(e.actor || "")}</td>
-      <td>${h(e.action)}${e.detail ? `<div class="muted">${h(Object.entries(e.detail).filter(([k, v]) => k !== "edit" && v !== null).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join("; ") : v}`).join(" · "))}</div>` : ""}</td></tr>`).join("")}</tbody></table>`;
+      <td>${h(fmtDates(e.action))}${e.detail ? `<div class="muted">${h(Object.entries(e.detail).filter(([k, v]) => k !== "edit" && v !== null).map(([k, v]) => `${k}: ${fmtDates(Array.isArray(v) ? v.join("; ") : v)}`).join(" · "))}</div>` : ""}</td></tr>`).join("")}</tbody></table>`;
   const run = async (action, body = {}) => {
     $$("#iact button").forEach(b => b.disabled = true);
     try { await api(`/api/invoices/${id}/${action}`, body); await route(); }
@@ -524,7 +558,7 @@ async function pageInvoice(sec, id) {
       ${rows.length ? `<div class="muted">Priced Ready to bill jobs for ${h(inv.customer_name)}, ${h(inv.company)}, office ${h(inv.office)}.
         A job that still needs a price shows up here once it is priced.</div>
         <table style="margin-top:8px"><tbody>${rows.map(r => `<tr><td><input type="checkbox" class="ajr" value="${r.row_id}" aria-label="Tick"></td>
-          <td class="jobno">${h(r.job_number)}</td><td>${h(r.scope)}</td><td>${h(r.job_date || "")}</td><td>${r.share_pct}%</td>
+          <td class="jobno">${h(r.job_number)}</td><td>${h(r.scope)}</td><td>${h(fmtDay(r.job_date))}</td><td>${r.share_pct}%</td>
           <td style="text-align:right">${cur(r.currency)}${money(r.amount_cents)}</td></tr>`).join("")}</tbody></table>
         <div class="row"><button id="ajok">Add ticked jobs</button><button class="ghost" id="ajno">Close</button></div>`
       : `<div class="muted" style="margin-top:6px">No other priced Ready to bill jobs for this customer, company and office.
@@ -595,7 +629,7 @@ async function pageInvoice(sec, id) {
         ops.push(["discount", { kind: $("#idk").value, value: $("#idv").value }, "discount"]);
     }
     if ($("#inum") && $("#inum").value.trim() !== (inv.inv_number || "")) ops.push(["number", { number: $("#inum").value }, "invoice number"]);
-    if ($("#idate") && $("#idate").value !== (inv.invoice_date || "")) ops.push(["date", { date: $("#idate").value }, "invoice date"]);
+    if ($("#idate") && isoOf($("#idate").value) !== (inv.invoice_date || "")) ops.push(["date", { date: isoOf($("#idate").value) }, "invoice date"]);
     if ($("#iloc") && $("#iloc").value && String($("#iloc").value) !== String(inv.location_id || ""))
       ops.push(["location", { location_id: $("#iloc").value }, "country"]);
     return ops;
@@ -621,7 +655,7 @@ async function pageInvoice(sec, id) {
       <div class="muted">Saved straight to the same invoice in QuickBooks. A new invoice number is also written to the job log. If the customer already has the invoice, resend it from QuickBooks.</div>
       <div class="grid" style="margin-top:8px">
         <label class="f">Invoice number <input id="cgn" maxlength="21" value="${h(inv.qb_doc_number || inv.inv_number || "")}"></label>
-        <label class="f">Invoice date <input type="date" id="cgd" value="${h(inv.invoice_date || "")}"></label>
+        <label class="f">Invoice date ${dateInput("cgd", inv.invoice_date)}</label>
         <label class="f">Customer ref # / PO <input id="cgp" value="${h(inv.customer_ref || "")}"></label>
         <label class="f">Installation/Port <input id="cgi" value="${h(inv.installation || "")}"></label>
         ${inv.country_location && inv.countries ? `<label class="f">Country <select id="cgc">${opts(inv.countries.map(l => [l.id, l.name]), inv.location_id, "Pick a country")}</select></label>` : ""}
@@ -630,7 +664,7 @@ async function pageInvoice(sec, id) {
       <div class="row"><button id="cgok">Save to QuickBooks</button><button class="ghost" id="cgno">Close</button></div></div>`;
     $("#imsg").scrollIntoView({ block: "center" });
     $("#cgno").onclick = () => { $("#imsg").innerHTML = ""; };
-    $("#cgok").onclick = () => run("change-sent", { doc_number: $("#cgn").value, invoice_date: $("#cgd").value, customer_ref: $("#cgp").value,
+    $("#cgok").onclick = () => run("change-sent", { doc_number: $("#cgn").value, invoice_date: isoOf($("#cgd").value), customer_ref: $("#cgp").value,
       installation: $("#cgi").value, reason: $("#cgr").value, ...($("#cgc") ? { location_id: $("#cgc").value } : {}) });
   };
   if ($("#icorr")) $("#icorr").onclick = () => run("correct");
@@ -719,7 +753,7 @@ async function pageChanges(sec) {
       ${list.map(x => `<tr><td class="muted">${when(x.found_at)}</td><td><span class="tag ${x.resolved_at ? "off" : "bad"}">${h(x.kind_label)}</span></td>
         <td>${x.invoice_id ? `<a href="#/invoice/${x.invoice_id}">${h(x.qb_doc_number || x.ref)}</a><div class="muted">${h(x.customer_name || "")}</div>`
              : `QuickBooks # ${h(x.qb_doc_number || "")}<div class="muted">${h(x.company)}</div>`}</td>
-        <td>${x.detail.map(d => `<div>${h(d)}</div>`).join("")}${x.resolved_at ? `<div class="muted">Resolved by ${h(x.resolved_by)}: ${h(x.resolution)}</div>` : ""}</td>
+        <td>${x.detail.map(d => `<div>${h(fmtDates(d))}</div>`).join("")}${x.resolved_at ? `<div class="muted">Resolved by ${h(x.resolved_by)}: ${h(x.resolution)}</div>` : ""}</td>
         <td>${!x.resolved_at && accts() ? `<button class="small ghost cres" data-id="${x.id}">Mark resolved</button>` : ""}</td></tr>`).join("")}
       </tbody></table>` : `<div class="empty">${showAll ? "Nothing found yet." : "Billing and QuickBooks match. Nothing to look at."}</div>`}`;
   if ($("#cnow")) $("#cnow").onclick = async () => {
@@ -770,7 +804,7 @@ async function pagePrices(sec) {
     $("#plist").innerHTML = lines.length ? `<table><thead><tr><th>Company</th><th>Scope</th><th>QuickBooks item</th><th>Unit</th>
       <th style="text-align:right">Rate (customer's currency)</th><th>From</th><th>To</th><th></th></tr></thead><tbody>${lines.map(l => `
       <tr style="${l.ended ? "color:var(--muted)" : ""}"><td>${h(l.company)}</td><td>${h(l.scope_name)}</td><td>${h(l.qb_item_name)}</td><td>${h(l.unit)}</td>
-        <td style="text-align:right">${money(l.rate_cents)}</td><td>${h(l.eff_from)}</td><td>${h(l.eff_to || "open")}</td>
+        <td style="text-align:right">${money(l.rate_cents)}</td><td>${h(fmtDay(l.eff_from))}</td><td>${h(l.eff_to ? fmtDay(l.eff_to) : "open")}</td>
         <td>${l.current ? `<span class="tag ok">In use today</span>` : l.ended ? `<span class="tag off">Ended</span>` : `<span class="tag">Future</span>`}
           ${edit && !l.ended ? `<button class="small ghost pend" data-id="${l.id}">End</button>` : ""}
           ${can("Admin") ? `<button class="small ghost pdel" data-id="${l.id}">Delete</button>` : ""}</td></tr>`).join("")}</tbody></table><div id="pdm"></div>`
@@ -780,9 +814,9 @@ async function pagePrices(sec) {
       try { await api(`/api/prices/${b.dataset.id}/delete`, {}); load(); } catch (err) { $("#pdm").innerHTML = errorNote(err); }
     });
     $$(".pend").forEach(b => b.onclick = () => {
-      $("#padd").innerHTML = `<div class="card"><label class="f">Last day this price applies <input id="pet" type="date" value="${today()}"></label>
+      $("#padd").innerHTML = `<div class="card"><label class="f">Last day this price applies ${dateInput("pet", today())}</label>
         <div class="row"><button id="peok">End price</button></div><div id="pem"></div></div>`;
-      $("#peok").onclick = async () => { try { await api(`/api/prices/${b.dataset.id}/end`, { eff_to: $("#pet").value }); load(); } catch (err) { $("#pem").innerHTML = errorNote(err); } };
+      $("#peok").onclick = async () => { try { await api(`/api/prices/${b.dataset.id}/end`, { eff_to: isoOf($("#pet").value) }); load(); } catch (err) { $("#pem").innerHTML = errorNote(err); } };
     });
     if (edit) addForm();
   };
@@ -793,8 +827,8 @@ async function pagePrices(sec) {
       <label class="f">QuickBooks item <select id="ai"><option>Loading…</option></select></label>
       <label class="f">Unit <select id="au">${opts(ME.units.map(u => [u, u]), "per job")}</select></label>
       <label class="f">Rate (in the customer's currency; office defaults are USD) <input id="ar" placeholder="0.00"></label>
-      <label class="f">Effective from <input id="af" type="date" value="${today()}"></label>
-      <label class="f">Effective to (optional) <input id="at" type="date"></label></div>
+      <label class="f">Effective from ${dateInput("af", today())}</label>
+      <label class="f">Effective to (optional) ${dateInput("at", "")}</label></div>
       <div class="row"><button id="aok">Add price</button></div><div id="am"></div></div>`;
     const items = () => api("/api/items?company=" + $("#ac").value).then(list => { $("#ai").innerHTML = opts(list.map(i => [i.id, i.name]), "", "Pick one"); })
       .catch(err => { $("#am").innerHTML = errorNote(err); });
@@ -803,7 +837,7 @@ async function pagePrices(sec) {
       try {
         await api("/api/prices", { ...(pState.kind === "customer" ? { register_id: pState.register_id } : { office: pState.office }),
           company: $("#ac").value, scope_id: $("#as").value, qb_item_id: $("#ai").value, unit: $("#au").value,
-          rate: $("#ar").value, eff_from: $("#af").value, eff_to: $("#at").value });
+          rate: $("#ar").value, eff_from: isoOf($("#af").value), eff_to: isoOf($("#at").value) });
         await load(); flash($("#am"), "Price added.");
       } catch (err) { $("#am").innerHTML = errorNote(err); }
     };

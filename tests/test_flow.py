@@ -1183,8 +1183,8 @@ class PrintInvoice(unittest.TestCase):
         import io
         import pypdf
         text = "".join(p.extract_text() for p in pypdf.PdfReader(io.BytesIO(pdf.render(d))).pages)
-        for want in ("INV-W-AA009", "Acme Marine Inc", "1 Harbor Way", "PO-1", "Vopak", "Net 30 Upon Receipt",
-                     "12/01/2026", "-$30.00", "$270.00", "Test Surveyors"):
+        for want in ("INV-W-AA009", "Acme Marine Inc", "1 Harbor Way", "PO-1", "Vopak",
+                     "01 Dec 2026", "03 Dec 2026", "-30.00", "$270.00", "BALANCE DUE", "Test Surveyors"):
             self.assertIn(want, text)
         self.assertNotIn("SHIP ADDRESS", text)
         self.assertNotIn("LABS Office", text)

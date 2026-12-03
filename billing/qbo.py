@@ -963,7 +963,7 @@ def print_data(company, qb_id):
         data = get_invoice(company, qb_id)
         items = {str(i["id"]): i["name"] for i in all_items(company)}
         return {"doc_number": data.get("doc_number"), "txn_date": data["txn_date"], "due_date": None,
-                "terms": config.DEFAULT_TERMS, "currency": data.get("currency") or "USD",
+                "terms": config.DEFAULT_TERMS, "memo": "", "currency": data.get("currency") or "USD",
                 "customer": {"name": f"Customer {data['customer_id']}", "bill_to": ["1 Harbor Way", "Long Beach, CA 90802"]},
                 "company": {"name": config.COMPANIES.get(company, company), "address": ["123 Test St", "Wilmington, CA 90744"],
                             "email": "accounting@example.com", "phone": ""},
@@ -989,6 +989,7 @@ def print_data(company, qb_id):
     return {
         "doc_number": inv.get("DocNumber"), "txn_date": inv.get("TxnDate"), "due_date": inv.get("DueDate"),
         "terms": (inv.get("SalesTermRef") or {}).get("name") or "",
+        "memo": (inv.get("CustomerMemo") or {}).get("value") or "",
         "currency": (inv.get("CurrencyRef") or {}).get("value") or "USD",
         "customer": {"name": (inv.get("CustomerRef") or {}).get("name") or cust.get("DisplayName") or "",
                      "company_name": cust.get("CompanyName") or "",

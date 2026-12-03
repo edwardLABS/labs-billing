@@ -2,48 +2,59 @@
 
 QuickBooks always copies the customer's shipping address onto invoices made through its API and prints it as
 "Ship to", and the API cannot turn that off. So Accounting prints / downloads the invoice from billing instead:
-the same QuickBooks invoice (read live), drawn without Ship to.
+the same QuickBooks invoice (read live), drawn without Ship to, in the layout of Ed's sample (invoice 80972).
 """
 import datetime
 import io
-from pathlib import Path
 
-LOGO = Path(__file__).parent / "static" / "logo.png"
+
+def _amount(cents):
+    sign = "-" if cents < 0 else ""
+    return f"{sign}{abs(cents) / 100:,.2f}"
 
 
 def _money(cents, currency):
     sign = "-" if cents < 0 else ""
-    text = f"{abs(cents) / 100:,.2f}"
-    return f"{sign}{'S$' if currency == 'SGD' else '$'}{text}"
+    return f"{sign}{'S$' if currency == 'SGD' else '$'}{abs(cents) / 100:,.2f}"
 
 
-def _date(iso):
+def fmt_date(iso):
+    """'2026-11-25' -> '25 Nov 2026' (Ed's date format for the whole app)."""
     if not iso:
         return ""
     try:
-        return datetime.date.fromisoformat(iso).strftime("%m/%d/%Y")
+        d = datetime.date.fromisoformat(str(iso)[:10])
     except ValueError:
-        return iso
+        return str(iso)
+    return f"{d.day:02d} {d.strftime('%b')} {d.year}"
 
 
 def render(data):
     """data: qbo.print_data(...). Returns PDF bytes."""
     from reportlab.lib import colors
-    from reportlab.lib.enums import TA_RIGHT
+    from reportlab.lib.enums import TA_CENTER, TA_RIGHT
     from reportlab.lib.pagesizes import letter
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import inch
-    from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
     from xml.sax.saxutils import escape
 
     cur = data.get("currency") or "USD"
-    base = ParagraphStyle("b", fontName="Helvetica", fontSize=9, leading=11.5)
-    small = ParagraphStyle("s", parent=base, fontSize=8, leading=10)
+    width = letter[0] - 1.5 * inch
+    base = ParagraphStyle("b", fontName="Helvetica", fontSize=9.5, leading=12.5)
     bold = ParagraphStyle("bd", parent=base, fontName="Helvetica-Bold")
+    label = ParagraphStyle("l", parent=base, fontName="Helvetica-Bold", fontSize=8.5, leading=11)
+    label_r = ParagraphStyle("lr", parent=label, alignment=TA_RIGHT)
     right = ParagraphStyle("r", parent=base, alignment=TA_RIGHT)
-    title = ParagraphStyle("t", parent=base, fontName="Helvetica-Bold", fontSize=20, leading=24,
-                           textColor=colors.HexColor("#1f4e79"))
-    label = ParagraphStyle("l", parent=small, fontName="Helvetica-Bold", textColor=colors.HexColor("#555555"))
+    title = ParagraphStyle("t", parent=base, fontSize=22, leading=26, textColor=colors.HexColor("#222222"))
+    head = ParagraphStyle("h", parent=base, fontSize=8.5, leading=11)
+    head_r = ParagraphStyle("hr", parent=head, alignment=TA_RIGHT)
+    small = ParagraphStyle("s", parent=base, fontSize=8.5, leading=11)
+    due_l = ParagraphStyle("dl", parent=base, alignment=TA_CENTER)
+    due_v = ParagraphStyle("dv", parent=base, fontName="Helvetica-Bold", fontSize=16, leading=20, alignment=TA_RIGHT)
+    pad0 = [("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+            ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+            ("VALIGN", (0, 0), (-1, -1), "TOP")]
 
     def p(text, style=base):
         return Paragraph(escape(str(text or "")).replace("\n", "<br/>"), style)
@@ -52,80 +63,83 @@ def render(data):
         return Paragraph("<br/>".join(escape(str(x)) for x in items if x), style)
 
     co = data["company"]
-    head_left = [p("INVOICE", title), Spacer(1, 4), p(co.get("name"), bold),
-                 lines(co.get("address") or []), lines([co.get("email"), co.get("phone")])]
-    logo = Image(str(LOGO), width=1.6 * inch, height=1.6 * inch * 167 / 320) if LOGO.exists() else ""
-    header = Table([[head_left, logo]], colWidths=[5.2 * inch, 2.3 * inch])
-    header.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("ALIGN", (1, 0), (1, 0), "RIGHT"),
-                                ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0)]))
+    company = [p(co.get("name"), bold), lines((co.get("address") or []) + [co.get("email"), co.get("phone")])]
 
     cust = data["customer"]
     bill = [cust.get("name")]
     if cust.get("company_name") and cust["company_name"] != cust.get("name"):
         bill.append(cust["company_name"])
     bill += cust.get("bill_to") or []
-    details = [("Invoice no.", data.get("doc_number")), ("Invoice date", _date(data.get("txn_date"))),
-               ("Terms", data.get("terms")), ("Due date", _date(data.get("due_date")))]
-    details += [(f["name"], f["value"]) for f in data.get("fields") or []]
-    det = Table([[p(k, label), p(v)] for k, v in details if v], colWidths=[1.25 * inch, 2.25 * inch])
-    det.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 1),
-                             ("BOTTOMPADDING", (0, 0), (-1, -1), 1), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
-    bill_box = [p("Bill to", label), Spacer(1, 2), lines(bill)]
-    parties = Table([[bill_box, det]], colWidths=[4.0 * inch, 3.5 * inch])
-    parties.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"),
-                                 ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#eef3f8")),
-                                 ("LEFTPADDING", (0, 0), (-1, -1), 8), ("TOPPADDING", (0, 0), (-1, -1), 8),
-                                 ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]))
+    # Like Ed's sample (QuickBooks template): invoice number and date only, no terms / due date.
+    meta = [("INVOICE #", data.get("doc_number")), ("DATE", fmt_date(data.get("txn_date")))]
+    meta_t = Table([[p(k, label_r), p(v)] for k, v in meta if v], colWidths=[1.1 * inch, 1.5 * inch])
+    meta_t.setStyle(TableStyle(pad0 + [("LEFTPADDING", (1, 0), (1, -1), 10), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]))
+    parties = Table([[[p("BILL TO", label), Spacer(1, 2), lines(bill)], meta_t]],
+                    colWidths=[width - 2.6 * inch, 2.6 * inch])
+    parties.setStyle(TableStyle(pad0))
 
-    show_dates = any(l.get("service_date") for l in data["lines"])
-    head = (["Date"] if show_dates else []) + ["Product or service", "Description", "Qty", "Rate", "Amount"]
-    rows = [[p(h, label) for h in head]]
+    flow = [*company, Spacer(1, 18), p("INVOICE", title), Spacer(1, 10), parties, Spacer(1, 10)]
+
+    rule = Table([[""]], colWidths=[width])
+    rule.setStyle(TableStyle([("LINEABOVE", (0, 0), (-1, 0), 0.8, colors.HexColor("#222222"))]))
+    flow += [Spacer(1, 6), rule]
+    fields = [f for f in data.get("fields") or [] if f.get("value")]
+    if fields:
+        cells = [[p(str(f["name"]).upper(), label), Spacer(1, 2), p(f["value"])] for f in fields]
+        ft = Table([cells], colWidths=[width / max(len(cells), 3)] * len(cells), hAlign="LEFT")
+        ft.setStyle(TableStyle(pad0 + [("RIGHTPADDING", (0, 0), (-1, -1), 12)]))
+        flow += [ft, Spacer(1, 14)]
+
+    rows = [[p("DATE", head), p("DESCRIPTION", head), p("AMOUNT", head_r)]]
     for l in data["lines"]:
-        qty = l.get("qty")
-        qty_text = "" if qty is None else (f"{qty:g}" if isinstance(qty, (int, float)) else str(qty))
-        rate = "" if l.get("rate_cents") is None else _money(l["rate_cents"], cur)
-        row = ([p(_date(l.get("service_date")), small)] if show_dates else []) + [
-            p(l.get("item"), small), p(l.get("description"), small), p(qty_text, ParagraphStyle("q", parent=small, alignment=TA_RIGHT)),
-            p(rate, ParagraphStyle("rr", parent=small, alignment=TA_RIGHT)),
-            p(_money(l["amount_cents"], cur), ParagraphStyle("ra", parent=small, alignment=TA_RIGHT))]
-        rows.append(row)
-    widths = ([0.8 * inch] if show_dates else []) + [1.4 * inch, (3.0 if show_dates else 3.8) * inch,
-                                                       0.45 * inch, 0.9 * inch, 0.95 * inch]
-    table = Table(rows, colWidths=widths, repeatRows=1)
-    table.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, 0), 0.8, colors.HexColor("#1f4e79")),
-                               ("LINEBELOW", (0, 1), (-1, -1), 0.25, colors.HexColor("#dddddd")),
-                               ("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 3),
-                               ("RIGHTPADDING", (0, 0), (-1, -1), 3)]))
+        rows.append([p(fmt_date(l.get("service_date"))), p(l.get("description") or l.get("item")),
+                     p(_amount(l["amount_cents"]), right)])
+    table = Table(rows, colWidths=[1.1 * inch, width - 2.2 * inch, 1.1 * inch], repeatRows=1)
+    table.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#d4d4d4")),
+                               ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                               ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                               ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6)]))
+    flow += [table, Spacer(1, 8)]
 
     subtotal = sum(l["amount_cents"] for l in data["lines"])
-    sums = [("Subtotal", subtotal)]
-    if data.get("discount_cents"):
-        sums.append(("Discount", -data["discount_cents"]))
-    if data.get("tax_cents"):
-        sums.append(("Tax", data["tax_cents"]))
-    sums.append(("Total", data["total_cents"]))
-    paid = data["total_cents"] - data.get("balance_cents", data["total_cents"])
-    if paid:
-        sums.append(("Payments", -paid))
-    sums.append((f"Balance due ({cur})", data.get("balance_cents", data["total_cents"])))
-    tot = Table([[p(k, right if k != sums[-1][0] else ParagraphStyle("bk", parent=bold, alignment=TA_RIGHT)),
-                  p(_money(v, cur), right if k != sums[-1][0] else ParagraphStyle("bv", parent=bold, alignment=TA_RIGHT))]
-                 for k, v in sums], colWidths=[1.6 * inch, 1.1 * inch], hAlign="RIGHT")
-    tot.setStyle(TableStyle([("LINEABOVE", (0, -1), (-1, -1), 0.8, colors.HexColor("#1f4e79")),
-                             ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]))
+    balance = data.get("balance_cents", data["total_cents"])
+    extra = []
+    if data.get("discount_cents") or data.get("tax_cents") or balance != data["total_cents"]:
+        extra.append(("SUBTOTAL", subtotal))
+        if data.get("discount_cents"):
+            extra.append(("DISCOUNT", -data["discount_cents"]))
+        if data.get("tax_cents"):
+            extra.append(("TAX", data["tax_cents"]))
+        extra.append(("TOTAL", data["total_cents"]))
+        if balance != data["total_cents"]:
+            extra.append(("PAYMENTS", balance - data["total_cents"]))
+    if extra:
+        et = Table([[p(k, label_r), p(_amount(v), right)] for k, v in extra],
+                   colWidths=[1.6 * inch, 1.1 * inch], hAlign="RIGHT")
+        et.setStyle(TableStyle([("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+                                ("RIGHTPADDING", (0, 0), (-1, -1), 6)]))
+        flow += [et, Spacer(1, 4)]
+
+    due_label = "BALANCE DUE" + (f" ({cur})" if cur != "USD" else "")
+    memo = data.get("memo") or ""
+    due = Table([[p(memo, small), p(due_label, due_l), p(_money(balance, cur), due_v)]],
+                colWidths=[width - 4.2 * inch, 1.8 * inch, 2.4 * inch])
+    due.setStyle(TableStyle([("LINEABOVE", (0, 0), (-1, 0), 0.8, colors.HexColor("#999999"), 1, (1, 2)),
+                             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("TOPPADDING", (0, 0), (-1, -1), 10),
+                             ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 6)]))
+    flow.append(due)
 
     out = io.BytesIO()
-    doc = SimpleDocTemplate(out, pagesize=letter, leftMargin=0.5 * inch, rightMargin=0.5 * inch,
-                            topMargin=0.5 * inch, bottomMargin=0.6 * inch,
+    doc = SimpleDocTemplate(out, pagesize=letter, leftMargin=0.75 * inch, rightMargin=0.75 * inch,
+                            topMargin=0.6 * inch, bottomMargin=0.6 * inch,
                             title=f"Invoice {data.get('doc_number') or ''}".strip(), author=co.get("name") or "")
 
     def footer(canvas, doc_):
         canvas.saveState()
         canvas.setFont("Helvetica", 7.5)
         canvas.setFillColor(colors.HexColor("#777777"))
-        canvas.drawRightString(letter[0] - 0.5 * inch, 0.35 * inch, f"Page {doc_.page}")
+        canvas.drawRightString(letter[0] - 0.75 * inch, 0.35 * inch, f"Page {doc_.page}")
         canvas.restoreState()
 
-    doc.build([header, Spacer(1, 14), parties, Spacer(1, 14), table, Spacer(1, 10), tot],
-              onFirstPage=footer, onLaterPages=footer)
+    doc.build(flow, onFirstPage=footer, onLaterPages=footer)
     return out.getvalue()

@@ -19,7 +19,7 @@ def _date(value, label):
     try:
         return datetime.date.fromisoformat(str(value or "").strip()).isoformat()
     except ValueError:
-        raise BLError(f"{label} must be a date (YYYY-MM-DD).")
+        raise BLError(f"{label} must be a date, like 25 Nov 2026.")
 
 
 def rate_cents(value):

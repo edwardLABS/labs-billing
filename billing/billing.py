@@ -1118,7 +1118,7 @@ def set_date(user, inv_id, text):
         try:
             day = datetime.date.fromisoformat(text)
         except ValueError:
-            raise BLError("Enter the date as YYYY-MM-DD.")
+            raise BLError("Enter the date like 25 Nov 2026.")
         if day > today_local() + datetime.timedelta(days=31) or day < today_local() - datetime.timedelta(days=366):
             raise BLError("The invoice date must be within a year back or a month ahead.")
         text = day.isoformat()
@@ -1698,7 +1698,7 @@ def change_sent(user, inv_id, body):
         try:
             day = datetime.date.fromisoformat(text).isoformat()
         except ValueError:
-            raise BLError("Enter the invoice date as YYYY-MM-DD.")
+            raise BLError("Enter the invoice date like 25 Nov 2026.")
         if day != inv.get("invoice_date"):
             new["invoice_date"] = day
             shown.append(f"invoice date {inv.get('invoice_date') or '-'} → {day}")
