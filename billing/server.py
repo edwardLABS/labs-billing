@@ -136,7 +136,7 @@ def _post(path, environ):
         raise BLError("Requests from other sites are not allowed.", status=403)
     body = _read_body(environ)
     user = auth.current_user(environ)
-    m = re.fullmatch(r"/api/jobs/([A-Za-z0-9-]+)/(price|company)", path)
+    m = re.fullmatch(r"/api/jobs/([A-Za-z0-9][A-Za-z0-9.\-]*)/(price|company)", path)   # 65656.1 (Ed, 2026-12-03)
     if m:
         if m.group(2) == "price":
             return billing.set_price(user, m.group(1), body)

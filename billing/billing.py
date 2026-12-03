@@ -1631,7 +1631,9 @@ def jobs_mentioned(text):
     text = text or ""
     found = set(JOB_NUMBER.findall(text))
     for n in custom_job_numbers():
-        if re.search(r"(?<![A-Za-z0-9-])" + re.escape(n) + r"(?![A-Za-z0-9-])", text):
+        # A dot inside a number belongs to it (65656.1, Ed 2026-12-03): 65656 is not found in "65656.1",
+        # but a full stop after a number ("job 65656.") still ends it.
+        if re.search(r"(?<![A-Za-z0-9.\-])" + re.escape(n) + r"(?![A-Za-z0-9\-]|\.[A-Za-z0-9])", text):
             found.add(n)
     return found
 
