@@ -95,6 +95,11 @@ def _get(path, q, environ):
     m = re.fullmatch(r"/api/invoices/(\d+)", path)
     if m:
         return billing.detail(user, int(m.group(1)))
+    m = re.fullmatch(r"/api/invoices/(\d+)/pdf", path)
+    if m:
+        name, body = billing.invoice_pdf(user, int(m.group(1)))
+        how = "attachment" if q.get("download") == "1" else "inline"
+        raise Response(200, body, "application/pdf", {"Content-Disposition": f'{how}; filename="{name}"'})
     m = re.fullmatch(r"/api/invoices/(\d+)/addable", path)
     if m:
         return billing.addable(user, int(m.group(1)))
@@ -328,7 +333,8 @@ def app(environ, start_response):
     except Exception as err:  # keep serving and say what went wrong
         environ["wsgi.errors"].write(f"Unexpected error on {method} {path}: {err!r}\n")
         result = Response(500, json.dumps({"error": "Unexpected error. It has been logged."}).encode())
-    headers = [("Content-Type", result.content_type + "; charset=utf-8"),
+    text = result.content_type.startswith(("text/", "application/json"))
+    headers = [("Content-Type", result.content_type + ("; charset=utf-8" if text else "")),
                ("Content-Length", str(len(result.body))),
                ("Cache-Control", result.headers.pop("Cache-Control", "no-store")),
                ("X-Content-Type-Options", "nosniff"),

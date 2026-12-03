@@ -1112,3 +1112,79 @@ class Terms(unittest.TestCase):
                 qbo.set_customer_terms("labs-sg")
         finally:
             qbo._api, qbo._query = old
+
+
+class PrintInvoice(unittest.TestCase):
+    """Ed, 2026-12-03: billing draws its own invoice PDF (QuickBooks always prints Ship to on app invoices)."""
+
+    def _get(self, path, **who):
+        req = urllib.request.Request(BASE + path, headers={"X-Test-Role": who.get("role", "Accounting"),
+                                                           "X-Test-Offices": "H,W,R", "X-Test-Name": "Ann"})
+        try:
+            with opener.open(req) as r:
+                return r.status, r.headers, r.read()
+        except urllib.error.HTTPError as err:
+            return err.code, err.headers, err.read()
+
+    def test_pdf_of_sent_invoice(self):
+        num = call("/api/test/add-job", {})[1]["job_number"]
+        price_all(num, {"qty": 1, "rate": "300", "qb_item_id": "200", "description": "Sampling"})
+        s, draft = call("/api/invoices", {"rows": [row(num, "Acme Marine")]})
+        self.assertEqual(self._get(f"/api/invoices/{draft['id']}/pdf")[0], 400)      # not in QuickBooks yet
+        call(f"/api/invoices/{draft['id']}/cancel", {"reason": "test"})
+        s, inv = build_and_send([row(num, "Acme Marine")])
+        self.assertEqual(inv["status"], "confirmed")
+        s, headers, body = self._get(f"/api/invoices/{inv['id']}/pdf?download=1")
+        self.assertEqual(s, 200)
+        self.assertEqual(headers["Content-Type"], "application/pdf")
+        self.assertIn("attachment", headers["Content-Disposition"])
+        self.assertTrue(body.startswith(b"%PDF"))
+        import io
+        import pypdf
+        text = "".join(p.extract_text() for p in pypdf.PdfReader(io.BytesIO(body)).pages)
+        self.assertIn(inv["qb_doc_number"], text)
+        self.assertIn(f"${inv['total_cents'] / 100:,.2f}", text)
+        self.assertNotIn("Ship to", text)
+
+    def test_live_print_data(self):
+        old = (qbo.fake, qbo._api, qbo._link)
+        inv = {"Id": "5", "DocNumber": "INV-W-AA009", "TxnDate": "2026-12-03", "DueDate": "2027-01-02",
+               "SalesTermRef": {"value": "9", "name": "Net 30 Upon Receipt"}, "CustomerRef": {"value": "11", "name": "Acme Marine"},
+               "BillAddr": {"Line1": "1 Harbor Way", "City": "Long Beach", "CountrySubDivisionCode": "CA", "PostalCode": "90802"},
+               "ShipAddr": {"Line1": "SHIP ADDRESS"},
+               "CustomField": [{"Name": "LABS Office", "StringValue": "1"}, {"Name": "P.O.#/ Order#", "StringValue": "PO-1"},
+                               {"Name": "Installation/Port", "StringValue": "Vopak"}],
+               "Line": [{"DetailType": "SalesItemLineDetail", "Amount": 300, "Description": "26-W-A001 Sampling",
+                         "SalesItemLineDetail": {"ItemRef": {"value": "200", "name": "Sampling"}, "Qty": 1, "UnitPrice": 300,
+                                                 "ServiceDate": "2026-12-01"}},
+                        {"DetailType": "DiscountLineDetail", "Amount": 30}, {"DetailType": "SubTotalLineDetail", "Amount": 300}],
+               "TotalAmt": 270, "Balance": 270}
+
+        def api(company, method, path, body=None, params=None):
+            if path.startswith("/invoice/"):
+                return {"Invoice": inv}
+            if path.startswith("/customer/"):
+                return {"Customer": {"DisplayName": "Acme Marine", "CompanyName": "Acme Marine Inc"}}
+            return {"CompanyInfo": {"CompanyName": "Test Surveyors", "CompanyAddr": {"Line1": "9 Dock St"},
+                                    "Email": {"Address": "ar@example.com"}}}
+        try:
+            qbo.fake = lambda: False
+            qbo._api = api
+            qbo._link = lambda company: {"realm_id": "1"}
+            qbo.forget_lists("labs")
+            d = qbo.print_data("labs", "5")
+        finally:
+            qbo.fake, qbo._api, qbo._link = old
+            qbo.forget_lists("labs")
+        self.assertEqual(d["customer"]["bill_to"], ["1 Harbor Way", "Long Beach, CA 90802"])
+        self.assertEqual([f["name"] for f in d["fields"]], ["P.O.#/ Order#", "Installation/Port"])
+        self.assertEqual((d["discount_cents"], d["total_cents"], d["terms"]), (3000, 27000, "Net 30 Upon Receipt"))
+        from billing import pdf
+        import io
+        import pypdf
+        text = "".join(p.extract_text() for p in pypdf.PdfReader(io.BytesIO(pdf.render(d))).pages)
+        for want in ("INV-W-AA009", "Acme Marine Inc", "1 Harbor Way", "PO-1", "Vopak", "Net 30 Upon Receipt",
+                     "12/01/2026", "-$30.00", "$270.00", "Test Surveyors"):
+            self.assertIn(want, text)
+        self.assertNotIn("SHIP ADDRESS", text)
+        self.assertNotIn("LABS Office", text)

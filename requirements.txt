@@ -1,4 +1,5 @@
-# Needed only when hosted. Desktop testing (run.py) uses nothing outside Python itself.
+# Needed only when hosted (reportlab also for the printable invoice). Desktop testing (run.py) needs only reportlab.
 gunicorn>=23,<27
 psycopg[binary]>=3.2,<4
 cryptography>=42
+reportlab>=4,<6

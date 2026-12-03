@@ -1903,3 +1903,20 @@ def approve_correction(user, inv_id):
                restore=restore)
     _save_corr(inv["id"], None, None)
     return detail(user, inv["id"])
+
+
+def invoice_pdf(user, inv_id):
+    """Billing's own printable invoice, read live from QuickBooks and drawn without Ship to (Ed, 2026-12-03).
+    Returns (file name, PDF bytes)."""
+    from . import pdf
+    inv = _inv(inv_id)
+    user.require(MANAGER, *ACCOUNTS)
+    user.require_office(inv["office"])
+    if not inv.get("qb_invoice_id") or inv["status"] in ("voided", "cancelled", "sending"):
+        raise BLError("This invoice is not in QuickBooks yet. It can be printed once it is approved and sent.")
+    try:
+        data = qbo.print_data(inv["company"], inv["qb_invoice_id"])
+    except qbo.NotFound:
+        raise BLError("QuickBooks no longer has this invoice.")
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", data.get("doc_number") or inv.get("qb_doc_number") or f"invoice-{inv_id}")
+    return name + ".pdf", pdf.render(data)

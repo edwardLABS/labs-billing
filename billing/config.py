@@ -112,6 +112,8 @@ DEFAULT_OFFICES = [("H", "Houston"), ("W", "Wilmington"), ("R", "Richmond")]
 DEFAULT_TERMS = get("DEFAULT_TERMS", "Net 30 Upon Receipt").strip()
 # QuickBooks "Note to customer" (Jobs: … / Customer ref # / PO): off (Ed, 2026-12-03); billing keeps it for itself.
 SEND_CUSTOMER_MEMO = get("SEND_CUSTOMER_MEMO", "no").strip().lower() in ("1", "yes", "true", "on")
+# Invoice custom fields left off billing's own PDF (not printed in QuickBooks either), comma-separated names.
+PDF_HIDE_FIELDS = get("PDF_HIDE_FIELDS", "LABS Office,Agent")
 # Nightly QuickBooks check: hour of the day (UTC) and how many days back it looks.
 CHECK_HOUR_UTC = int(get("CHECK_HOUR_UTC", "10"))   # 10:00 UTC = 2 AM Pacific
 CHECK_DAYS = int(get("CHECK_DAYS", "90"))

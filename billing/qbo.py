@@ -938,3 +938,78 @@ def fake_manual(company, job_number):
             "request_id": None}
     _fake_save(company, data)
     return data
+
+
+# ---------------------------------------------------------------- printable invoice
+
+def _addr_lines(addr):
+    """A QuickBooks address as printable lines (free-form Line1-5 or street/city/state/zip)."""
+    if not addr:
+        return []
+    out = [addr.get(k) for k in ("Line1", "Line2", "Line3", "Line4", "Line5") if addr.get(k)]
+    city = " ".join(x for x in [", ".join(x for x in [addr.get("City"), addr.get("CountrySubDivisionCode")] if x),
+                                addr.get("PostalCode")] if x)
+    if city:
+        out.append(city)
+    if addr.get("Country"):
+        out.append(addr["Country"])
+    return [str(x).strip() for x in out if str(x).strip()]
+
+
+def print_data(company, qb_id):
+    """What billing's own invoice PDF shows (Ed 2026-12-03: QuickBooks always prints the customer's Ship to on app
+    invoices, so billing draws the invoice itself, without Ship to). Read live from QuickBooks."""
+    if fake():
+        data = get_invoice(company, qb_id)
+        items = {str(i["id"]): i["name"] for i in all_items(company)}
+        return {"doc_number": data.get("doc_number"), "txn_date": data["txn_date"], "due_date": None,
+                "terms": config.DEFAULT_TERMS, "currency": data.get("currency") or "USD",
+                "customer": {"name": f"Customer {data['customer_id']}", "bill_to": ["1 Harbor Way", "Long Beach, CA 90802"]},
+                "company": {"name": config.COMPANIES.get(company, company), "address": ["123 Test St", "Wilmington, CA 90744"],
+                            "email": "accounting@example.com", "phone": ""},
+                "fields": [{"name": f"Field {k}", "value": v} for k, v in (data.get("custom_fields") or {}).items() if v],
+                "lines": [{"service_date": l.get("service_date"), "item": items.get(str(l.get("item_id")), ""),
+                           "description": l["description"], "qty": 1, "rate_cents": l["amount_cents"],
+                           "amount_cents": l["amount_cents"]} for l in data["lines"]],
+                "discount_cents": data.get("discount_cents") or 0, "tax_cents": data.get("tax_cents") or 0,
+                "total_cents": data["total_cents"], "balance_cents": data.get("balance_cents", data["total_cents"])}
+    inv = _api(company, "GET", f"/invoice/{qb_id}", params={"include": "enhancedAllCustomFields"})["Invoice"]
+    cust = _api(company, "GET", f"/customer/{inv['CustomerRef']['value']}").get("Customer") or {}
+    info = _company_info(company)
+    hide = {x.strip().lower() for x in config.PDF_HIDE_FIELDS.split(",") if x.strip()}
+    lines = []
+    for l in inv.get("Line", []):
+        if l.get("DetailType") != "SalesItemLineDetail":
+            continue
+        d = l.get("SalesItemLineDetail") or {}
+        lines.append({"service_date": d.get("ServiceDate"), "item": (d.get("ItemRef") or {}).get("name") or "",
+                      "description": l.get("Description") or "", "qty": d.get("Qty"),
+                      "rate_cents": _cents(d.get("UnitPrice")) if d.get("UnitPrice") is not None else None,
+                      "amount_cents": _cents(l.get("Amount"))})
+    return {
+        "doc_number": inv.get("DocNumber"), "txn_date": inv.get("TxnDate"), "due_date": inv.get("DueDate"),
+        "terms": (inv.get("SalesTermRef") or {}).get("name") or "",
+        "currency": (inv.get("CurrencyRef") or {}).get("value") or "USD",
+        "customer": {"name": (inv.get("CustomerRef") or {}).get("name") or cust.get("DisplayName") or "",
+                     "company_name": cust.get("CompanyName") or "",
+                     "bill_to": _addr_lines(inv.get("BillAddr") or cust.get("BillAddr"))},
+        "company": info,
+        "fields": [{"name": f.get("Name") or "", "value": f.get("StringValue")} for f in inv.get("CustomField") or []
+                   if f.get("StringValue") and (f.get("Name") or "").strip().lower() not in hide],
+        "lines": lines,
+        "discount_cents": sum(_cents(l.get("Amount")) for l in inv.get("Line", []) if l.get("DetailType") == "DiscountLineDetail"),
+        "tax_cents": _cents((inv.get("TxnTaxDetail") or {}).get("TotalTax") or 0),
+        "total_cents": _cents(inv.get("TotalAmt")),
+        "balance_cents": _cents(inv.get("Balance")) if inv.get("Balance") is not None else _cents(inv.get("TotalAmt")),
+    }
+
+
+def _company_info(company):
+    def load():
+        realm = _link(company)["realm_id"]
+        c = _api(company, "GET", f"/companyinfo/{realm}").get("CompanyInfo") or {}
+        return {"name": c.get("CompanyName") or c.get("LegalName") or "",
+                "address": _addr_lines(c.get("CompanyAddr")),
+                "email": (c.get("Email") or {}).get("Address") or "",
+                "phone": (c.get("PrimaryPhone") or {}).get("FreeFormNumber") or ""}
+    return _cached("companyinfo", company, load)

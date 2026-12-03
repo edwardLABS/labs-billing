@@ -489,6 +489,8 @@ async function pageInvoice(sec, id) {
       ${c.retry ? `<button id="iret">Try again</button>` : ""}
       ${c.recheck ? `<button class="ghost" id="ichk">Check again</button>` : ""}
       ${c.add_charge ? `<button class="ghost" id="iadd">${inv.supplemental ? "Add another charge" : "Add charge (supplemental invoice)"}</button>` : ""}
+      ${inv.qb_invoice_id && !["voided", "cancelled", "sending"].includes(inv.status) ? `<a class="btn ghost" href="/api/invoices/${inv.id}/pdf" target="_blank" rel="noopener">Print invoice</a>
+      <a class="btn ghost" href="/api/invoices/${inv.id}/pdf?download=1">Download PDF</a>` : ""}
       ${c.change_sent ? `<button class="ghost" id="ichg">Change number, date, P.O. or installation</button>` : ""}
       ${c.correct ? `<button class="ghost" id="icorr">Correct lines or discount</button>` : ""}
       ${c.void ? `<button class="danger" id="ivoid">Void</button>` : ""}
