@@ -438,7 +438,7 @@ class Prices(unittest.TestCase):
         service = [l for l in inv["lines"] if l["kind"] == "service"]
         self.assertEqual([l["qb_item_id"] for l in service], ["200", "204", "209"])
         self.assertEqual([l["amount_cents"] for l in service], [22500, 12750, 1250])     # 50% share of each line
-        self.assertEqual(service[1]["description"], f"{num} Lab analysis")   # exactly as entered (Ed, 2026-12-02)
+        self.assertEqual(service[1]["description"], f"{num} Lab analysis - Sample and testing")   # + job description (Ed, 2026-12-03)   # exactly as entered (Ed, 2026-12-02)
 
     def test_new_price_ends_the_open_one(self):
         body = {"register_id": 2, "company": "labs", "scope_id": 3, "qb_item_id": "202", "unit": "per job", "rate": "1000",
@@ -690,7 +690,7 @@ class PerCustomerPrices(unittest.TestCase):
         s, inv = call("/api/invoices", {"rows": [a["row_id"]]})
         self.assertEqual(s, 201, inv)
         service = [l for l in inv["lines"] if l["kind"] == "service"]
-        self.assertEqual([(l["description"], l["amount_cents"]) for l in service], [(f"{num} Sampling", 15000)])
+        self.assertEqual([(l["description"], l["amount_cents"]) for l in service], [(f"{num} Sampling - Sample and testing", 15000)])
         s, gi = call("/api/invoices", {"rows": [g["row_id"]]})
         self.assertEqual([l["amount_cents"] for l in gi["lines"] if l["kind"] == "service"], [10000])
         call(f"/api/invoices/{gi['id']}/cancel", {})
@@ -701,7 +701,12 @@ class PerCustomerPrices(unittest.TestCase):
                                                                 "qb_item_id": "204", "amount": "140"})
         self.assertEqual(s, 200, inv)
         line = next(l for l in inv["lines"] if l["position"] == pos)
-        self.assertEqual((line["description"], line["qb_item_id"], line["amount_cents"]), (f"{num} Bunker sampling", "204", 14000))
+        self.assertEqual((line["description"], line["qb_item_id"], line["amount_cents"]), (f"{num} Bunker sampling - Sample and testing", "204", 14000))
+        # Saving the line as shown (with the job description) doesn't add the job description twice.
+        s, inv = call(f"/api/invoices/{inv['id']}/edit-line", {"position": pos, "description": line["description"],
+                                                                "qb_item_id": "204", "amount": "140"})
+        self.assertEqual(next(l for l in inv["lines"] if l["position"] == pos)["description"],
+                         f"{num} Bunker sampling - Sample and testing")
         s, inv = call(f"/api/invoices/{inv['id']}/refresh", {})
         self.assertEqual(next(l for l in inv["lines"] if l["kind"] == "service")["amount_cents"], 14000)
         self.assertEqual(self._rows(num)["Gulf Shipping"]["price"]["total_cents"], 20000)

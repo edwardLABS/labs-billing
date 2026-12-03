@@ -327,9 +327,10 @@ def lines_for_row(job, price, row_id):
             amount = share_of(full, lpct)        # this customer's own price, before the split
         else:
             amount = split(full, shares)[row_id]   # one price for the whole job (priced before 2026-12-02)
-        # The invoice line is exactly the description entered, after the job number (Ed, 2026-12-02).
+        # The invoice line: job number, the description entered on the price, then the job log's job description
+        # (Ed, 2026-12-03: "80972 Analysis - Testing Submitted Sample, 4 samples").
         lines.append({"job_number": job["job_number"], "row_id": row_id, "kind": "service", "cost_id": None,
-                      "description": f"{job['job_number']} {pl['description']}",
+                      "description": service_description(job, pl["description"]),
                       "qb_item_id": pl["qb_item_id"], "qb_item_name": pl["qb_item_name"],
                       "full_cents": full, "share_pct": lpct if price.get("own", True) else pct, "amount_cents": amount})
     for cost in job.get("costs") or []:
@@ -501,6 +502,15 @@ def _need_items(lines):
     if missing:
         raise BLError(f"Pick a QuickBooks product/service for {len(missing)} cost line(s) first: "
                       + "; ".join(l["description"].split(",")[0] for l in missing) + ".", code="needs_item")
+
+
+def service_description(job, text):
+    """'<job number> <price text> - <job description>'; the job description is left out when empty or the same."""
+    text = " ".join(str(text or "").split())
+    about = " ".join(str(job.get("description") or "").split())
+    if about and about.lower() != text.lower():
+        text = f"{text} - {about}" if text else about
+    return f"{job['job_number']} {text}"[:4000]
 
 
 def job_list(numbers, limit=700):
@@ -714,6 +724,12 @@ def edit_line(user, inv_id, position, body):
     job = joblog.job(line["job_number"]) or joblog.job(line["job_number"], force=True)
     if not job:
         raise BLError("That job is no longer Ready to bill in the job log. Refresh the page.", code="stale")
+    if line["kind"] == "service":
+        # The job log's job description is added to the line by billing (Ed, 2026-12-03); keep only the typed part.
+        about = " ".join(str(job.get("description") or "").split())
+        text = " ".join(text.split())
+        if about and text.lower().endswith(" - " + about.lower()):
+            text = text[:-(len(about) + 3)].strip() or text
     cur = inv.get("currency")
     with db.transaction():
         if line["kind"] == "cost":
