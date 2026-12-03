@@ -65,7 +65,7 @@ jobs:
         run: |
           URL="https://$WEBAPP.azurewebsites.net$HEALTH_PATH"
           for i in $(seq 1 40); do
-            CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$URL" || echo 000)
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$URL" || true)
             echo "try $i: HTTP $CODE"
             [ "$CODE" = 200 ] && { echo "App is up."; exit 0; }
             sleep 15
