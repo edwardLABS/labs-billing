@@ -104,6 +104,14 @@ const isoOf = text => {
   return t;   // the server says what is wrong with it
 };
 // A date box that shows and takes "25 Nov 2026", with a calendar button. Read it with isoOf($("#id").value).
+const BANK_FIELDS = [["payment_by", "Payment by"], ["account_name", "Account name"], ["bank_name", "Bank name"], ["bank_address", "Bank address"],
+  ["aba", "ABA"], ["routing", "Routing"], ["account_number", "Account number"], ["swift", "SWIFT"], ["currency", "Currency"]];
+const bankCard = (b = {}) => `<div class="card qbank" data-id="${h(b.id || "")}" style="margin:6px 0;padding:8px">
+  <div class="row"><label><input type="radio" class="qbdef"> Default (prints on invoices)</label>
+    <button type="button" class="small danger qbdel">Remove</button></div>
+  <div class="grid">${BANK_FIELDS.map(([k, l]) => k === "bank_address"
+    ? `<label class="f">${l} <textarea class="qbf" data-k="${k}" rows="2" maxlength="300">${h(b[k] || "")}</textarea></label>`
+    : `<label class="f">${l} <input class="qbf" data-k="${k}" maxlength="120" value="${h(b[k] || "")}"></label>`).join("")}</div></div>`;
 const dateInput = (id, iso) => `<span class="dbox"><input id="${id}" value="${h(fmtDay(iso))}" placeholder="25 Nov 2026" size="12" autocomplete="off"
   ><button type="button" class="btn ghost dpk" data-for="${id}" title="Pick a date" aria-label="Pick a date">&#128197;</button
   ><input type="date" class="dpv" data-for="${id}" tabindex="-1" aria-hidden="true"></span>`;
@@ -895,9 +903,11 @@ async function pageAdmin(sec) {
           `<label class="f">${h(officeName(o))} <input class="qlocv" data-office="${h(o)}" value="${h(v)}"></label>`).join("")}</div>` : ""}
         ${(c.custom_fields || []).length ? `<div class="muted">Fields seen in QuickBooks: ${(c.custom_fields || []).map(f => h(f.name)).join(", ")}</div>` : ""}
       </div>
-      <label class="f wide" style="margin-top:8px"><b>Payment / banking details printed on ${h(c.key)} invoices</b>
-        <span class="muted">Shown at the bottom of billing's printed invoice (Print invoice / Download PDF). Leave empty to print none.</span>
-        <textarea class="qpay" rows="5" maxlength="2000" placeholder="Bank name, account name, account number, routing / SWIFT…">${h(c.payment_info || "")}</textarea></label>
+      <div class="f wide" style="margin-top:8px"><b>Bank accounts for ${h(c.key)} invoices</b>
+        <span class="muted">The default account prints at the foot of billing's printed invoice (Print invoice / Download PDF). Empty fields are left off.</span>
+        ${c.payment_info && !(c.bank_accounts || []).length ? `<div class="note warn">Until you add an account, invoices print the earlier text: ${h(c.payment_info)}</div>` : ""}
+        <div class="qbanks" data-default="${h(c.bank_default || "")}">${(c.bank_accounts || []).map(bankCard).join("")}</div>
+        <div class="row"><button type="button" class="small ghost qbadd">Add bank account</button></div></div>
       ${c.qb_items ? `<div style="margin-top:8px"><b>Products/services billing offers</b>
         <div class="muted">Only ticked items show in billing's dropdowns for ${h(c.key)}. ${c.allowed_items ? `${c.allowed_items.length} of ${c.qb_items.length} allowed.` : `No list set: all ${c.qb_items.length} are offered.`}
           Lines that already use an item keep it.</div>
@@ -963,6 +973,18 @@ async function pageAdmin(sec) {
   $$(".qinone").forEach(b => b.onclick = () => $$(".qitem", b.closest(".card")).forEach(x => { if (x.parentNode.style.display !== "none") x.checked = false; }));
   $$(".qifind").forEach(f => f.oninput = () => $$(".qitem", f.closest(".card")).forEach(x =>
     x.parentNode.style.display = x.parentNode.textContent.toLowerCase().includes(f.value.toLowerCase()) ? "" : "none"));
+  const bankRadios = list => {
+    const n = "qbdef-" + Math.random().toString(36).slice(2);
+    $$(".qbdef", list).forEach(r => r.name = n);
+    const cards = $$(".qbank", list);
+    const on = cards.find(c => c.dataset.id && c.dataset.id === list.dataset.default) || (cards.length === 1 ? cards[0] : null);
+    if (on && !$$(".qbdef", list).some(r => r.checked)) $(".qbdef", on).checked = true;
+  };
+  $$(".qbanks").forEach(list => {
+    bankRadios(list);
+    list.onclick = e => { const del = e.target.closest(".qbdel"); if (del) { del.closest(".qbank").outerHTML = ""; bankRadios(list); } };
+  });
+  $$(".qbadd").forEach(b => b.onclick = () => { const list = $(".qbanks", b.closest(".card")); list.insertAdjacentHTML("beforeend", bankCard()); bankRadios(list); });
   $$(".qsave").forEach(b => b.onclick = async () => {
     const card = b.closest(".card");
     const body = { company: b.dataset.co, tax_code: $(".qtax", card).value, global_tax: $(".qglob", card).value === "1", locations: {}, cost_items: {} };
@@ -973,7 +995,13 @@ async function pageAdmin(sec) {
       const all = $$(".qitem", card), on = all.filter(x => x.checked).map(x => x.value);
       body.allowed_items = on.length === all.length ? null : on;
     }
-    if ($(".qpay", card)) body.payment_info = $(".qpay", card).value;
+    if ($(".qbanks", card)) {
+      const cards = $$(".qbank", card);
+      cards.forEach((c, i) => { if (!c.dataset.id) c.dataset.id = "b" + Date.now() + i; });
+      body.bank_accounts = cards.map(c => Object.fromEntries([["id", c.dataset.id], ...$$(".qbf", c).map(x => [x.dataset.k, x.value])]));
+      const def = cards.find(c => $(".qbdef", c).checked);
+      body.bank_default = def ? def.dataset.id : "";
+    }
     if ($(".qtaxable", card)) { body.taxable_code = $(".qtaxable", card).value; body.taxable = {}; $$(".qtxo", card).forEach(x => body.taxable[x.value] = x.checked); }
     try { await api("/api/admin/quickbooks", body); flash($(".qmsg", card), "Saved."); }
     catch (err) { $(".qmsg", card).innerHTML = errorNote(err); }

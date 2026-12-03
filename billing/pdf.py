@@ -131,8 +131,14 @@ def render(data):
     flow.append(due)
 
     pay = (data.get("payment_info") or "").strip()
-    if pay:   # banking details, typed by an Admin on billing's Admin -> QuickBooks page
-        box = Table([[[p("PAYMENT DETAILS", label), Spacer(1, 3), p(pay)]]], colWidths=[width])
+    bank = data.get("bank") or []
+    if bank or pay:   # the company's default bank account, set by an Admin on Admin -> QuickBooks
+        if bank:
+            inner = Table([[p(k.upper(), label), p(v)] for k, v in bank], colWidths=[1.4 * inch, width - 1.6 * inch])
+            inner.setStyle(TableStyle(pad0 + [("BOTTOMPADDING", (0, 0), (-1, -1), 2)]))
+        else:
+            inner = p(pay)
+        box = Table([[[p("PAYMENT DETAILS", label), Spacer(1, 4), inner]]], colWidths=[width])
         box.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#999999")),
                                  ("LEFTPADDING", (0, 0), (-1, -1), 8), ("RIGHTPADDING", (0, 0), (-1, -1), 8),
                                  ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]))

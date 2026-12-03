@@ -1134,8 +1134,17 @@ class PrintInvoice(unittest.TestCase):
         call(f"/api/invoices/{draft['id']}/cancel", {"reason": "test"})
         s, inv = build_and_send([row(num, "Acme Marine")])
         self.assertEqual(inv["status"], "confirmed")
-        s, qb = call("/api/admin/quickbooks", {"company": inv["company"], "payment_info": "Bank: Test Bank\nAccount name: Test"}, role="Admin")
+        accts = [{"id": "a1", "bank_name": "First Bank", "account_number": "111"},
+                 {"id": "a2", "payment_by": "Wire", "bank_name": "Second Bank", "aba": "026009593", "swift": "BOFAUS3N",
+                  "account_number": "222"}]
+        s, err = call("/api/admin/quickbooks", {"company": inv["company"], "bank_accounts": accts, "bank_default": ""}, role="Admin")
+        self.assertEqual(s, 400)                       # two accounts need a default
+        s, err = call("/api/admin/quickbooks", {"company": inv["company"], "bank_accounts": accts}, role="Accounting")
+        self.assertEqual(s, 403)                       # Admin only
+        s, qb = call("/api/admin/quickbooks", {"company": inv["company"], "bank_accounts": accts, "bank_default": "a2"}, role="Admin")
         self.assertEqual(s, 200)
+        c = next(x for x in qb["companies"] if x["key"] == inv["company"])
+        self.assertEqual((len(c["bank_accounts"]), c["bank_default"]), (2, "a2"))
         s, headers, body = self._get(f"/api/invoices/{inv['id']}/pdf?download=1")
         self.assertEqual(s, 200)
         self.assertEqual(headers["Content-Type"], "application/pdf")
@@ -1148,7 +1157,9 @@ class PrintInvoice(unittest.TestCase):
         self.assertIn(f"${inv['total_cents'] / 100:,.2f}", text)
         self.assertNotIn("Ship to", text)
         self.assertIn("PAYMENT DETAILS", text)
-        self.assertIn("Bank: Test Bank", text)
+        for want in ("Second Bank", "026009593", "BOFAUS3N", "222", "Wire"):
+            self.assertIn(want, text)
+        self.assertNotIn("First Bank", text)           # only the default prints
 
     def test_live_print_data(self):
         old = (qbo.fake, qbo._api, qbo._link)

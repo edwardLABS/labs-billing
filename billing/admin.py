@@ -77,6 +77,7 @@ def quickbooks(user):
                  "locations": {r["office"]: r for r in db.rows("SELECT * FROM locations WHERE company=?", (key,))},
                  "country_location": key in config.COUNTRY_LOCATION_COMPANIES,
                  "payment_info": db.setting("payment_info:" + key) or "",
+                 "bank_accounts": bank_accounts(key), "bank_default": db.setting("bank_default:" + key) or "",
                  "cost_items": {}, "error": None, "field_names": qbo.field_names(key), "field_roles": qbo.FIELD_ROLES,
                  "location_values": {o["code"]: qbo.location_value(key, o["code"], o["name"])
                                      for o in db.rows("SELECT code, name FROM offices ORDER BY code")}}
@@ -103,6 +104,48 @@ def quickbooks(user):
             "background_error": db.setting("background_error"), "qbo_mode": config.QBO_MODE}
 
 
+BANK_FIELDS = [("payment_by", "Payment by"), ("account_name", "Account name"), ("bank_name", "Bank name"),
+               ("bank_address", "Bank address"), ("aba", "ABA"), ("routing", "Routing"),
+               ("account_number", "Account number"), ("swift", "SWIFT"), ("currency", "Currency")]
+
+
+def bank_accounts(company):
+    """Bank accounts an Admin lists for a company (Ed, 2026-12-03); the default one prints on invoices."""
+    try:
+        return json.loads(db.setting("bank_accounts:" + company) or "[]")
+    except ValueError:
+        return []
+
+
+def default_bank(company):
+    accts = bank_accounts(company)
+    want = db.setting("bank_default:" + company) or ""
+    return next((a for a in accts if a.get("id") == want), accts[0] if len(accts) == 1 else None)
+
+
+def set_bank_accounts(company, accounts, default_id):
+    clean = []
+    for i, a in enumerate(accounts[:20]):
+        if not isinstance(a, dict):
+            continue
+        row = {k: str(a.get(k) or "").strip()[:300 if k == "bank_address" else 120] for k, _ in BANK_FIELDS}
+        if not any(row.values()):
+            continue
+        row["id"] = str(a.get("id") or "").strip()[:40] or f"b{int(time.time() * 1000)}{i}"
+        clean.append(row)
+    ids = [a["id"] for a in clean]
+    if len(set(ids)) != len(ids):
+        raise BLError("Two bank accounts have the same id.")
+    default_id = str(default_id or "")
+    if clean and default_id not in ids:
+        if len(clean) == 1:
+            default_id = ids[0]
+        else:
+            raise BLError("Pick which bank account is the default.")
+    db.set_setting("bank_accounts:" + company, json.dumps(clean))
+    db.set_setting("bank_default:" + company, default_id if clean else "")
+
+
 def save_quickbooks(user, body):
     user.require(ADMIN)
     company = body.get("company")
@@ -114,6 +157,8 @@ def save_quickbooks(user, body):
         qbo.set_location_values(company, body["location_values"])
     if "payment_info" in body:      # printed at the foot of billing's invoice PDF (Ed, 2026-12-03)
         db.set_setting("payment_info:" + company, str(body.get("payment_info") or "").strip()[:2000])
+    if isinstance(body.get("bank_accounts"), list):
+        set_bank_accounts(company, body["bank_accounts"], body.get("bank_default"))
     if "allowed_items" in body:     # a list of item ids, or null = allow every item
         qbo.set_allowed_items(company, body["allowed_items"] if isinstance(body["allowed_items"], list) else None)
     qb_locations = qbo.locations(company) if any((body.get("locations") or {}).values()) else []
