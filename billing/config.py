@@ -108,7 +108,8 @@ TIME_ZONE = get("TIME_ZONE", "America/Los_Angeles")
 # Offices created on first start: code, name.
 DEFAULT_OFFICES = [("H", "Houston"), ("W", "Wilmington"), ("R", "Richmond")]
 
-# Invoice terms shown on the draft (QuickBooks applies the customer's own terms).
+# Invoice terms (Ed, 2026-12-03): the customer's own QuickBooks terms; customers without terms get this one.
+DEFAULT_TERMS = get("DEFAULT_TERMS", "Net 30 Upon Receipt").strip()
 # Nightly QuickBooks check: hour of the day (UTC) and how many days back it looks.
 CHECK_HOUR_UTC = int(get("CHECK_HOUR_UTC", "10"))   # 10:00 UTC = 2 AM Pacific
 CHECK_DAYS = int(get("CHECK_DAYS", "90"))

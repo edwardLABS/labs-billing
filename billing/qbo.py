@@ -505,6 +505,40 @@ def _tax_codes(company):
 
 # ---------------------------------------------------------------- invoices
 
+_terms = {}   # (company, customer id) -> (time, term id or None); (company, "*default") -> default term id
+
+
+def invoice_term(company, customer_id):
+    """The QuickBooks term for a new invoice: the customer's own terms, else the term named config.DEFAULT_TERMS
+    (Ed, 2026-12-03: Net 30 Upon Receipt), else None (QuickBooks' company default)."""
+    if fake():
+        return None
+    now = time.time()
+    with _lock:
+        hit = _terms.get((company, customer_id))
+    if not hit or now - hit[0] > 600:
+        cust = _api(company, "GET", f"/customer/{customer_id}").get("Customer") or {}
+        hit = (now, str((cust.get("SalesTermRef") or {}).get("value") or "") or None)
+        with _lock:
+            _terms[(company, customer_id)] = hit
+    if hit[1]:
+        return hit[1]
+    with _lock:
+        dflt = _terms.get((company, "*default"))
+    if not dflt or now - dflt[0] > 600:
+        found = None
+        if config.DEFAULT_TERMS:
+            want = " ".join(config.DEFAULT_TERMS.split()).lower()
+            found = next((str(t["Id"]) for t in _query(company, "SELECT Id, Name FROM Term WHERE Active = true")
+                          if " ".join(str(t.get("Name") or "").split()).lower() == want), None)
+            if not found:
+                logging.getLogger(__name__).warning("Term %r not found in QuickBooks company %s", config.DEFAULT_TERMS, company)
+        dflt = (now, found)
+        with _lock:
+            _terms[(company, "*default")] = dflt
+    return dflt[1]
+
+
 def create_invoice(company, inv, request_id):
     """inv: {customer_id, location_id, txn_date, tax_code, memo, ref, lines: [{item_id, description, amount_cents}]}.
     request_id makes a repeat of the same send return the same invoice instead of a second one."""
@@ -516,6 +550,10 @@ def create_invoice(company, inv, request_id):
         "CustomerMemo": {"value": inv["memo"][:1000]},
         "Line": _lines_body(inv),
     }
+    if not fake():
+        term = invoice_term(company, inv["customer_id"])
+        if term:
+            body["SalesTermRef"] = {"value": term}     # QuickBooks works out the due date from the term
     if inv.get("doc_number"):
         body["DocNumber"] = inv["doc_number"]          # billing's own number, e.g. INV-W-AA001
     else:

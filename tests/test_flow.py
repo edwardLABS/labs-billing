@@ -1060,3 +1060,32 @@ class ConnectorDown(unittest.TestCase):
         finally:
             config.CONNECTOR_MODE, services.call = old_mode, old_call
             connector._cache.clear(); connector._cache.update(old_cache)
+
+
+class Terms(unittest.TestCase):
+    """Ed, 2026-12-03: invoices carry the customer's terms; customers without terms get Net 30 Upon Receipt."""
+
+    def test_customer_terms_then_default(self):
+        from billing import config
+        calls = []
+        old = (qbo.fake, qbo._api, qbo._query)
+
+        def api(company, method, path, **k):
+            calls.append(path)
+            return {"Customer": {"SalesTermRef": {"value": "7"}} if path.endswith("/11") else {}}
+        try:
+            qbo.fake = lambda: False
+            qbo._api = lambda company, method, path, body=None, params=None: api(company, method, path)
+            qbo._query = lambda company, sql: [{"Id": "3", "Name": "Net 15"}, {"Id": "9", "Name": " Net 30  Upon Receipt"}]
+            qbo._terms.clear()
+            self.assertEqual(qbo.invoice_term("labs", "11"), "7")
+            self.assertEqual(qbo.invoice_term("labs", "12"), "9")
+            self.assertEqual(qbo.invoice_term("labs", "11"), "7")
+            self.assertEqual(len(calls), 2)          # cached
+            qbo._terms.clear()
+            old_name, config.DEFAULT_TERMS = config.DEFAULT_TERMS, "Due on receipt"
+            self.assertIsNone(qbo.invoice_term("labs", "12"))
+            config.DEFAULT_TERMS = old_name
+        finally:
+            qbo.fake, qbo._api, qbo._query = old
+            qbo._terms.clear()
