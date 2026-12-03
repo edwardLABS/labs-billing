@@ -1134,6 +1134,8 @@ class PrintInvoice(unittest.TestCase):
         call(f"/api/invoices/{draft['id']}/cancel", {"reason": "test"})
         s, inv = build_and_send([row(num, "Acme Marine")])
         self.assertEqual(inv["status"], "confirmed")
+        s, qb = call("/api/admin/quickbooks", {"company": inv["company"], "payment_info": "Bank: Test Bank\nAccount name: Test"}, role="Admin")
+        self.assertEqual(s, 200)
         s, headers, body = self._get(f"/api/invoices/{inv['id']}/pdf?download=1")
         self.assertEqual(s, 200)
         self.assertEqual(headers["Content-Type"], "application/pdf")
@@ -1145,6 +1147,8 @@ class PrintInvoice(unittest.TestCase):
         self.assertIn(inv["qb_doc_number"], text)
         self.assertIn(f"${inv['total_cents'] / 100:,.2f}", text)
         self.assertNotIn("Ship to", text)
+        self.assertIn("PAYMENT DETAILS", text)
+        self.assertIn("Bank: Test Bank", text)
 
     def test_live_print_data(self):
         old = (qbo.fake, qbo._api, qbo._link)
@@ -1183,7 +1187,7 @@ class PrintInvoice(unittest.TestCase):
         import io
         import pypdf
         text = "".join(p.extract_text() for p in pypdf.PdfReader(io.BytesIO(pdf.render(d))).pages)
-        for want in ("INV-W-AA009", "Acme Marine Inc", "1 Harbor Way", "PO-1", "Vopak",
+        for want in ("INV-W-AA009", "Acme Marine Inc", "1 Harbor Way", "PO-1", "Vopak", "Net 30 Upon Receipt", "02 Jan 2027",
                      "01 Dec 2026", "03 Dec 2026", "-30.00", "$270.00", "BALANCE DUE", "Test Surveyors"):
             self.assertIn(want, text)
         self.assertNotIn("SHIP ADDRESS", text)

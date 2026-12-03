@@ -895,6 +895,9 @@ async function pageAdmin(sec) {
           `<label class="f">${h(officeName(o))} <input class="qlocv" data-office="${h(o)}" value="${h(v)}"></label>`).join("")}</div>` : ""}
         ${(c.custom_fields || []).length ? `<div class="muted">Fields seen in QuickBooks: ${(c.custom_fields || []).map(f => h(f.name)).join(", ")}</div>` : ""}
       </div>
+      <label class="f wide" style="margin-top:8px"><b>Payment / banking details printed on ${h(c.key)} invoices</b>
+        <span class="muted">Shown at the bottom of billing's printed invoice (Print invoice / Download PDF). Leave empty to print none.</span>
+        <textarea class="qpay" rows="5" maxlength="2000" placeholder="Bank name, account name, account number, routing / SWIFT…">${h(c.payment_info || "")}</textarea></label>
       ${c.qb_items ? `<div style="margin-top:8px"><b>Products/services billing offers</b>
         <div class="muted">Only ticked items show in billing's dropdowns for ${h(c.key)}. ${c.allowed_items ? `${c.allowed_items.length} of ${c.qb_items.length} allowed.` : `No list set: all ${c.qb_items.length} are offered.`}
           Lines that already use an item keep it.</div>
@@ -970,6 +973,7 @@ async function pageAdmin(sec) {
       const all = $$(".qitem", card), on = all.filter(x => x.checked).map(x => x.value);
       body.allowed_items = on.length === all.length ? null : on;
     }
+    if ($(".qpay", card)) body.payment_info = $(".qpay", card).value;
     if ($(".qtaxable", card)) { body.taxable_code = $(".qtaxable", card).value; body.taxable = {}; $$(".qtxo", card).forEach(x => body.taxable[x.value] = x.checked); }
     try { await api("/api/admin/quickbooks", body); flash($(".qmsg", card), "Saved."); }
     catch (err) { $(".qmsg", card).innerHTML = errorNote(err); }

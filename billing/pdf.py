@@ -70,8 +70,9 @@ def render(data):
     if cust.get("company_name") and cust["company_name"] != cust.get("name"):
         bill.append(cust["company_name"])
     bill += cust.get("bill_to") or []
-    # Like Ed's sample (QuickBooks template): invoice number and date only, no terms / due date.
-    meta = [("INVOICE #", data.get("doc_number")), ("DATE", fmt_date(data.get("txn_date")))]
+    # Ed's sample layout, plus terms and due date (Ed, 2026-12-03).
+    meta = [("INVOICE #", data.get("doc_number")), ("DATE", fmt_date(data.get("txn_date"))),
+            ("DUE DATE", fmt_date(data.get("due_date"))), ("TERMS", data.get("terms"))]
     meta_t = Table([[p(k, label_r), p(v)] for k, v in meta if v], colWidths=[1.1 * inch, 1.5 * inch])
     meta_t.setStyle(TableStyle(pad0 + [("LEFTPADDING", (1, 0), (1, -1), 10), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]))
     parties = Table([[[p("BILL TO", label), Spacer(1, 2), lines(bill)], meta_t]],
@@ -128,6 +129,14 @@ def render(data):
                              ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("TOPPADDING", (0, 0), (-1, -1), 10),
                              ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 6)]))
     flow.append(due)
+
+    pay = (data.get("payment_info") or "").strip()
+    if pay:   # banking details, typed by an Admin on billing's Admin -> QuickBooks page
+        box = Table([[[p("PAYMENT DETAILS", label), Spacer(1, 3), p(pay)]]], colWidths=[width])
+        box.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#999999")),
+                                 ("LEFTPADDING", (0, 0), (-1, -1), 8), ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                                 ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]))
+        flow += [Spacer(1, 22), box]
 
     out = io.BytesIO()
     doc = SimpleDocTemplate(out, pagesize=letter, leftMargin=0.75 * inch, rightMargin=0.75 * inch,

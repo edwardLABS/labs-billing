@@ -76,6 +76,7 @@ def quickbooks(user):
                  "taxable": {o["code"]: _billing().office_taxable(key, o["code"]) for o in db.rows("SELECT code FROM offices")},
                  "locations": {r["office"]: r for r in db.rows("SELECT * FROM locations WHERE company=?", (key,))},
                  "country_location": key in config.COUNTRY_LOCATION_COMPANIES,
+                 "payment_info": db.setting("payment_info:" + key) or "",
                  "cost_items": {}, "error": None, "field_names": qbo.field_names(key), "field_roles": qbo.FIELD_ROLES,
                  "location_values": {o["code"]: qbo.location_value(key, o["code"], o["name"])
                                      for o in db.rows("SELECT code, name FROM offices ORDER BY code")}}
@@ -111,6 +112,8 @@ def save_quickbooks(user, body):
         qbo.set_field_names(company, body["field_names"])
     if isinstance(body.get("location_values"), dict):
         qbo.set_location_values(company, body["location_values"])
+    if "payment_info" in body:      # printed at the foot of billing's invoice PDF (Ed, 2026-12-03)
+        db.set_setting("payment_info:" + company, str(body.get("payment_info") or "").strip()[:2000])
     if "allowed_items" in body:     # a list of item ids, or null = allow every item
         qbo.set_allowed_items(company, body["allowed_items"] if isinstance(body["allowed_items"], list) else None)
     qb_locations = qbo.locations(company) if any((body.get("locations") or {}).values()) else []

@@ -1919,4 +1919,5 @@ def invoice_pdf(user, inv_id):
     except qbo.NotFound:
         raise BLError("QuickBooks no longer has this invoice.")
     name = re.sub(r"[^A-Za-z0-9._-]", "_", data.get("doc_number") or inv.get("qb_doc_number") or f"invoice-{inv_id}")
+    data["payment_info"] = db.setting("payment_info:" + inv["company"]) or ""
     return name + ".pdf", pdf.render(data)
