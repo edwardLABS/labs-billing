@@ -451,12 +451,10 @@ async function pageInvoice(sec, id) {
         <td>${le || (ed && l.kind === "cost" && inv.items)
           ? `<select class="${le ? "ili" : ""} ${l.kind === "cost" && !l.qb_item_id ? "icost" : ""}" data-j="${h(l.job_number)}" data-c="${h(l.cost_id)}" aria-label="Product/service">${opts(inv.items.map(x => [x.id, x.name]), l.qb_item_id, "Pick a product/service")}</select>`
           : l.qb_item_name ? h(l.qb_item_name) : `<span class="tag warn">Not picked</span>`}</td>
-        <td style="text-align:right;white-space:nowrap">${le ? `<input class="ila" value="${(l.amount_cents / 100).toFixed(2)}" size="9" inputmode="decimal" style="text-align:right" aria-label="Amount">
-          <button class="small ghost ils" data-p="${l.position}">Save</button>` : money(l.amount_cents)}</td></tr>`; }).join("")}
+        <td style="text-align:right;white-space:nowrap">${le ? `<input class="ila" value="${(l.amount_cents / 100).toFixed(2)}" size="9" inputmode="decimal" style="text-align:right" aria-label="Amount">` : money(l.amount_cents)}</td></tr>`; }).join("")}
       ${inv.discount_cents || (ed && inv.discount_allowed) ? `<tr><td></td><td></td><td style="text-align:right">Subtotal</td><td style="text-align:right">${money(inv.subtotal_cents)}</td></tr>
         <tr><td></td><td></td><td style="text-align:right">${ed && (inv.discount_allowed || inv.discount_cents) ? `Discount <select id="idk" aria-label="Discount type"><option value="pct" ${inv.discount_kind !== "amt" ? "selected" : ""}>%</option><option value="amt" ${inv.discount_kind === "amt" ? "selected" : ""}>$</option></select>
-            <input id="idv" size="7" inputmode="decimal" style="text-align:right" aria-label="Discount" value="${inv.discount_kind === "pct" ? h(inv.discount_value) : inv.discount_kind === "amt" ? (inv.discount_value / 100).toFixed(2) : ""}" placeholder="none">
-            <button class="small ghost" id="idset2">Save</button>`
+            <input id="idv" size="7" inputmode="decimal" style="text-align:right" aria-label="Discount" value="${inv.discount_kind === "pct" ? h(inv.discount_value) : inv.discount_kind === "amt" ? (inv.discount_value / 100).toFixed(2) : ""}" placeholder="none">`
           : `Discount${inv.discount_kind === "pct" ? ` (${h(inv.discount_value)}%)` : ""}`}</td><td style="text-align:right">${inv.discount_cents ? "−" + money(inv.discount_cents) : ""}</td></tr>` : ""}
       <tr><td></td><td></td><td style="text-align:right"><b>${inv.taxable ? "Total before tax" : "Total"}</b></td><td style="text-align:right"><b>${cur(inv.currency)}${money(inv.total_cents)}</b></td></tr>
       ${inv.taxable ? `<tr><td></td><td></td><td style="text-align:right">Sales tax</td><td style="text-align:right">${inv.qb_tax_cents != null ? money(inv.qb_tax_cents) : `<span class="muted">QuickBooks adds it</span>`}</td></tr>
@@ -465,21 +463,20 @@ async function pageInvoice(sec, id) {
     ${lines.some(l => !l.qb_item_id) ? `<div class="note warn">Pick a QuickBooks product/service for each cost line${ed ? " in the table above" : ""} before submitting.</div>` : ""}
     ${inv.country_location && inv.countries ? `<div class="row" style="margin-top:8px"><span class="muted">Country where the job was done:</span>
         <select id="iloc">${opts(inv.countries.map(l => [l.id, l.name]), inv.location_id, "Pick a country")}</select>
-        <button class="small ghost" id="ilocset">Save country</button>
         ${inv.location_id ? "" : `<span class="tag warn">Needed before approval</span>`}</div>` : ""}
     ${inv.countries_error ? `<div class="note bad">${h(inv.countries_error)}</div>` : ""}
     ${inv.country_location && !inv.location_id && inv.status === "submitted" ? `<div class="note warn">No country picked yet. ${inv.countries
-        ? "Pick it above and click Save country, then it can be approved." : "Accounting needs to pick it before this can be approved."}</div>` : ""}
+        ? "Pick it above and click Save changes, then it can be approved." : "Accounting needs to pick it before this can be approved."}</div>` : ""}
     ${!inv.qb_invoice_id ? `<div class="row" style="margin-top:8px"><span class="muted">Custom invoice number:</span>
       ${ed ? `<input id="inum" maxlength="21" style="width:12em" value="${h(inv.inv_number || "")}" placeholder="Next in the run">
-        <button class="small ghost" id="inumset">Save number</button>
         <span class="muted">${inv.inv_number ? "Custom number." : "Empty = billing's next number, given at approval. Type one only when the customer needs another format."}</span>`
         : `<b>${h(inv.inv_number || "next in the run, given at approval")}</b>${inv.inv_number && inv.status === "submitted" ? ` <span class="tag warn">Custom number</span>` : ""}`}</div>` : ""}
     <div class="row" style="margin-top:8px"><span class="muted">Invoice date:</span>
-      ${ed ? `<input type="date" id="idate" value="${h(inv.invoice_date || "")}"> <button class="small ghost" id="idset">Save date</button>
+      ${ed ? `<input type="date" id="idate" value="${h(inv.invoice_date || "")}">
         <span class="muted">${inv.invoice_date ? "" : "Empty = the day it is approved."}</span>`
         : `<b>${h(inv.invoice_date || "the day it is approved")}</b>`}</div>
     <div class="muted" style="white-space:pre-line;margin-top:6px">${h(inv.memo || "")}</div>
+    ${ed ? `<div class="row" style="justify-content:flex-end"><span class="muted" id="isavest"></span><button id="isaveall">Save changes</button></div>` : ""}
     ${!inv.supplemental && ed ? `<div class="row"><button class="small ghost" id="iaddj">Add jobs</button>
        <span class="muted">Ready to bill jobs for the same customer, company and office</span></div>` : ""}
     ${!inv.supplemental && ed && jobs.length > 1 ? `<div class="row"><span class="muted">Remove a job from this invoice:</span>
@@ -539,7 +536,7 @@ async function pageInvoice(sec, id) {
       run("add-jobs", { rows: picked });
     };
   };
-  if ($("#isub")) $("#isub").onclick = () => run("submit");
+  if ($("#isub")) $("#isub").onclick = async () => { if (!pending().length || await saveAll()) run("submit"); };
   if ($("#iapp")) $("#iapp").onclick = () => run("approve");
   if ($("#iback")) $("#iback").onclick = () => ask("What needs changing?", v => run("send-back", { note: v }));
   if ($("#iret")) $("#iret").onclick = () => run("retry");
@@ -579,16 +576,42 @@ async function pageInvoice(sec, id) {
   if ($("#iadd")) $("#iadd").onclick = () => chargeForm(null);
   $$(".iec").forEach(b => b.onclick = () => chargeForm(lines.find(l => l.position === Number(b.dataset.p))));
   $$(".irc").forEach(b => b.onclick = () => run("remove-charge", { position: Number(b.dataset.p) }));
-  if ($("#idset")) $("#idset").onclick = () => run("date", { date: $("#idate").value });
-  if ($("#inumset")) $("#inumset").onclick = () => run("number", { number: $("#inum").value });
-  if ($("#ilocset")) $("#ilocset").onclick = () => run("location", { location_id: $("#iloc").value });
+  // One Save for everything typed on the draft (Ed, 2026-12-03): lines, discount, number, date, country.
+  const pending = () => {
+    const ops = [];
+    $$("tr[data-p]").forEach(tr => {
+      if (!$(".ild", tr)) return;
+      const l = lines.find(x => x.position === Number(tr.dataset.p));
+      const d = $(".ild", tr).value, it = $(".ili", tr) ? $(".ili", tr).value : l.qb_item_id, a = $(".ila", tr).value;
+      if (d !== l.description.replace(l.job_number + " ", "") || String(it || "") !== String(l.qb_item_id || "")
+          || Math.round(parseFloat(a.replace(/[,$\s]/g, "")) * 100) !== l.amount_cents)
+        ops.push(["edit-line", { position: l.position, description: d, qb_item_id: it, amount: a }, "line " + l.position]);
+    });
+    if ($("#idk")) {
+      const was = inv.discount_kind === "pct" ? String(inv.discount_value) : inv.discount_kind === "amt" ? (inv.discount_value / 100).toFixed(2) : "";
+      if ($("#idv").value.trim() !== was || (was && $("#idk").value !== inv.discount_kind))
+        ops.push(["discount", { kind: $("#idk").value, value: $("#idv").value }, "discount"]);
+    }
+    if ($("#inum") && $("#inum").value.trim() !== (inv.inv_number || "")) ops.push(["number", { number: $("#inum").value }, "invoice number"]);
+    if ($("#idate") && $("#idate").value !== (inv.invoice_date || "")) ops.push(["date", { date: $("#idate").value }, "invoice date"]);
+    if ($("#iloc") && $("#iloc").value && String($("#iloc").value) !== String(inv.location_id || ""))
+      ops.push(["location", { location_id: $("#iloc").value }, "country"]);
+    return ops;
+  };
+  const saveAll = async () => {
+    for (const [action, body, what] of pending()) {
+      try { await api(`/api/invoices/${id}/${action}`, body); }
+      catch (err) { await route(); $("#imsg").innerHTML = errorNote(err) + `<div class="note warn">Not saved: ${h(what)}. Fix it and click Save changes again.</div>`; return false; }
+    }
+    return true;
+  };
+  if ($("#isaveall")) $("#isaveall").onclick = async () => {
+    if (!pending().length) { $("#isavest").textContent = "Nothing changed. "; return; }
+    $("#isaveall").disabled = true; $("#isavest").textContent = "Saving… ";
+    if (await saveAll()) await route();
+  };
   $$(".icost").forEach(s => s.onchange = () => s.value && run("cost-item", { job_number: s.dataset.j, cost_id: s.dataset.c, qb_item_id: s.value }));
   // A changed line is kept with that customer's price for the job (Ed, 2026-12-02).
-  $$(".ils").forEach(b => b.onclick = () => {
-    const tr = b.closest("tr");
-    run("edit-line", { position: Number(b.dataset.p), description: $(".ild", tr).value, qb_item_id: $(".ili", tr).value, amount: $(".ila", tr).value });
-  });
-  if ($("#idset2")) $("#idset2").onclick = () => run("discount", { kind: $("#idk").value, value: $("#idv").value });
   $$(".irm").forEach(b => b.onclick = () => run("remove-job", { job_number: b.dataset.j }));
   // Changing an invoice already in QuickBooks (Ed, 2026-12-02).
   if ($("#ichg")) $("#ichg").onclick = () => {
