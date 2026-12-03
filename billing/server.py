@@ -213,6 +213,11 @@ def _post(path, environ):
         if body.get("company") not in config.COMPANIES:
             raise BLError("Unknown company.")
         return qbo.probe_custom_field(body["company"], body.get("field_id"), list(body.get("values") or []))
+    if path == "/api/admin/customer-terms":     # Ed, 2026-12-03: all customers -> Net 30 Upon Receipt
+        user.require(ADMIN)
+        if body.get("company") not in config.COMPANIES:
+            raise BLError("Unknown company.")
+        return qbo.set_customer_terms(body["company"], apply=bool(body.get("apply")), limit=body.get("limit") or 40)
     if path == "/api/admin/check-now":
         user.require(*ACCOUNTS)
         return sync.nightly(actor=user.name)

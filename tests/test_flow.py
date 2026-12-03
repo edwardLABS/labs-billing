@@ -1089,3 +1089,26 @@ class Terms(unittest.TestCase):
         finally:
             qbo.fake, qbo._api, qbo._query = old
             qbo._terms.clear()
+
+    def test_set_all_customer_terms(self):
+        posted = []
+        old = (qbo._api, qbo._query)
+        custs = [{"Id": "1", "SyncToken": "0", "DisplayName": "A", "SalesTermRef": {"value": "9"}},
+                 {"Id": "2", "SyncToken": "3", "DisplayName": "B"},
+                 {"Id": "3", "SyncToken": "1", "DisplayName": "C", "SalesTermRef": {"value": "4"}}]
+
+        def query(company, sql):
+            return [{"Id": "9", "Name": "Net 30 Upon Receipt"}] if "FROM Term" in sql else custs
+        try:
+            qbo._query = query
+            qbo._api = lambda company, method, path, body=None, params=None: posted.append(body) or {}
+            r = qbo.set_customer_terms("labs")
+            self.assertEqual((r["to_change"], r["changed"], posted), (2, 0, []))
+            r = qbo.set_customer_terms("labs", apply=True, limit=1)
+            self.assertEqual((r["to_change"], r["changed"]), (1, 1))
+            self.assertEqual(posted, [{"Id": "2", "SyncToken": "3", "sparse": True, "SalesTermRef": {"value": "9"}}])
+            qbo._query = lambda company, sql: []
+            with self.assertRaises(Exception):
+                qbo.set_customer_terms("labs-sg")
+        finally:
+            qbo._api, qbo._query = old

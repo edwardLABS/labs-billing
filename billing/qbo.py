@@ -539,6 +539,40 @@ def invoice_term(company, customer_id):
     return dflt[1]
 
 
+def default_term(company):
+    """{id, name} of the term named config.DEFAULT_TERMS in this company, or None."""
+    want = " ".join(config.DEFAULT_TERMS.split()).lower()
+    return next(({"id": str(t["Id"]), "name": t.get("Name")} for t in _query(company, "SELECT Id, Name FROM Term WHERE Active = true")
+                 if " ".join(str(t.get("Name") or "").split()).lower() == want), None)
+
+
+def set_customer_terms(company, apply=False, limit=40):
+    """Ed, 2026-12-03: every active customer gets the default term. Dry run counts; apply updates up to `limit`
+    customers per call (sparse update of SalesTermRef only) so one request stays short. Call again until done."""
+    term = default_term(company)
+    if not term:
+        raise BLError(f"QuickBooks company {config.COMPANIES.get(company, company)} has no active term named "
+                      f"{config.DEFAULT_TERMS!r}. Add it in QuickBooks first (Settings > All lists > Terms).")
+    todo = [c for c in _query(company, "SELECT Id, SyncToken, DisplayName, SalesTermRef FROM Customer WHERE Active = true")
+            if str((c.get("SalesTermRef") or {}).get("value") or "") != term["id"]]
+    done, failed = [], []
+    if apply:
+        for c in todo[:max(1, int(limit))]:
+            try:
+                _api(company, "POST", "/customer", {"Id": c["Id"], "SyncToken": c["SyncToken"], "sparse": True,
+                                                    "SalesTermRef": {"value": term["id"]}})
+                done.append(c.get("DisplayName"))
+            except BLError as err:
+                failed.append({"customer": c.get("DisplayName"), "error": err.message})
+        with _lock:
+            for k in [k for k in _terms if k[0] == company]:
+                _terms.pop(k, None)
+        logging.getLogger(__name__).warning("Customer terms set to %s in %s: %d done, %d failed",
+                                            term["name"], company, len(done), len(failed))
+    return {"company": company, "term": term["name"], "to_change": len(todo) - len(done), "changed": len(done),
+            "failed": failed, "sample": [c.get("DisplayName") for c in todo[:10]] if not apply else done[:10]}
+
+
 def create_invoice(company, inv, request_id):
     """inv: {customer_id, location_id, txn_date, tax_code, memo, ref, lines: [{item_id, description, amount_cents}]}.
     request_id makes a repeat of the same send return the same invoice instead of a second one."""
