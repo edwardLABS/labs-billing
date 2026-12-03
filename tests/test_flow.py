@@ -1002,3 +1002,30 @@ class ZGoLive(unittest.TestCase):
         self.assertGreaterEqual(r["moved"], 1)
         self.assertEqual(db.row("SELECT COUNT(*) AS n FROM price_lines WHERE qb_item_id='999'")["n"], 0)
 
+
+
+class ConnectorDown(unittest.TestCase):
+    """A connector that doesn't answer is called once per minute, not once per job (2026-12-03 outage)."""
+
+    def test_one_failed_call_then_fast(self):
+        from billing import config, connector, services
+        calls = []
+
+        def down(*a, **k):
+            calls.append(a)
+            raise services.Unavailable("customer connector", "timed out")
+        old_mode, old_call, old_cache = config.CONNECTOR_MODE, services.call, dict(connector._cache)
+        try:
+            config.CONNECTOR_MODE = "live"
+            services.call = down
+            connector._cache.update(at=0, list=None, failed_at=0, error=None)
+            for _ in range(5):
+                self.assertEqual(connector.currency(1, "labs"), config.INVOICE_CURRENCY)
+            self.assertEqual(len(calls), 1)
+            # With an earlier list, a failure keeps using it.
+            connector._cache.update(at=0, list=connector.FAKE, failed_at=0, error=None)
+            self.assertEqual(connector.qb_customer(1, "labs")["qb_id"], "101")
+            self.assertEqual(len(calls), 2)
+        finally:
+            config.CONNECTOR_MODE, services.call = old_mode, old_call
+            connector._cache.clear(); connector._cache.update(old_cache)

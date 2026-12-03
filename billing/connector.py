@@ -9,7 +9,8 @@ import time
 from . import config, services
 from .auth import BLError
 
-_cache = {"at": 0, "list": None}
+_cache = {"at": 0, "list": None, "failed_at": 0, "error": None}
+FAIL_SECONDS = 60   # after the connector fails, don't call it again for this long (one wait, not one per job)
 _lock = threading.Lock()
 
 # Register ID -> name and QuickBooks IDs per company. Matches the job log's sample jobs.
@@ -33,10 +34,21 @@ def _all(force=False):
         if not force and _cache["list"] is not None and time.time() - _cache["at"] < 300:
             return _cache["list"]
         if config.CONNECTOR_MODE == "live":
-            status, data = services.call("customer connector", config.CONNECTOR_URL, config.CONNECTOR_SCOPE,
-                                         "GET", "/api/register/customers?files=1&inactive=1")
-            if status != 200 or not isinstance(data, list):
-                raise services.Unavailable("customer connector", f"HTTP {status}")
+            if not force and _cache["error"] is not None and time.time() - _cache["failed_at"] < FAIL_SECONDS:
+                if _cache["list"] is not None:
+                    return _cache["list"]          # connector down: keep using the last list we had
+                raise _cache["error"]
+            try:
+                status, data = services.call("customer connector", config.CONNECTOR_URL, config.CONNECTOR_SCOPE,
+                                             "GET", "/api/register/customers?files=1&inactive=1")
+                if status != 200 or not isinstance(data, list):
+                    raise services.Unavailable("customer connector", f"HTTP {status}")
+            except BLError as err:
+                _cache.update(failed_at=time.time(), error=err)
+                if _cache["list"] is not None:
+                    return _cache["list"]
+                raise
+            _cache["error"] = None
             found = data
         else:
             found = FAKE
