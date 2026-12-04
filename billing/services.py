@@ -7,7 +7,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import config, timing
+from . import config, keepalive, timing
 from .auth import BLError
 
 _tokens = {}
@@ -45,7 +45,7 @@ def call(what, base, scope, method, path, body=None):
         "Authorization": "Bearer " + _token(scope, what), "Content-Type": "application/json",
         "Accept": "application/json"})
     try:
-        with timing.measure("joblog" if what == "job log" else "connector"), urllib.request.urlopen(req, timeout=30) as r:
+        with timing.measure("joblog" if what == "job log" else "connector"), keepalive.urlopen(req, timeout=30) as r:
             return r.status, json.loads(r.read() or b"null")
     except urllib.error.HTTPError as err:
         try:

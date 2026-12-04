@@ -10,7 +10,7 @@ import re
 import time
 import urllib.parse
 
-from . import admin, auth, billing, config, connector, db, joblog, prices, qbo, reports, sync, timing
+from . import admin, auth, billing, config, connector, db, joblog, prices, qbo, reports, sync, timing, warm
 from .auth import ACCOUNTING, ACCOUNTS, ADMIN, BLError
 
 STATIC = pathlib.Path(__file__).parent / "static"
@@ -318,6 +318,8 @@ def app(environ, start_response):
     path = environ.get("PATH_INFO", "/").rstrip("/") or "/"
     q = {k: v[0] for k, v in urllib.parse.parse_qs(environ.get("QUERY_STRING", "")).items()}
     timing.start()
+    if path.startswith("/api/"):
+        warm.touch()
     try:
         if method == "GET":
             result = Response(200, json.dumps(_get(path, q, environ)).encode())
@@ -381,4 +383,17 @@ def create_app(background=True):
     _seed_prices()
     if background:
         sync.start_background()
+        keep_lists_warm()
     return app
+
+
+def keep_lists_warm():
+    """While people use billing, re-read the lists from the job log, connector and QuickBooks just before
+    they expire, so Ready to bill, customer lookups and drafts don't wait for them (see warm.py)."""
+    warm.add("job log Ready to bill list", lambda: config.REFRESH_SECONDS, joblog.ready_age,
+             lambda: joblog.ready_jobs(force=True))
+    warm.add("job log scopes", 300, joblog.scopes_age, lambda: joblog.scopes(force=True))
+    warm.add("connector customer list", 300, connector.list_age, lambda: connector._all(force=True))
+    warm.add("connector companies", 300, connector.realms_age, lambda: connector.realms(force=True))
+    warm.add("QuickBooks lists", qbo.LIST_SECONDS, qbo.oldest_list_age, qbo.refresh_lists)
+    warm.start()

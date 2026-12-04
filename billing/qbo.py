@@ -24,7 +24,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import config, db, timing
+from . import config, db, keepalive, timing
 from .auth import BLError
 
 AUTHORIZE_URL = "https://appcenter.intuit.com/connect/oauth2"
@@ -232,7 +232,7 @@ def _api(company, method, path, body=None, params=None):
             "Authorization": "Bearer " + _access_token(company), "Accept": "application/json",
             "Content-Type": "application/json"})
         try:
-            with timing.measure("quickbooks"), urllib.request.urlopen(req, timeout=40) as r:
+            with timing.measure("quickbooks"), keepalive.urlopen(req, timeout=40) as r:
                 return json.loads(r.read())
         except urllib.error.HTTPError as err:
             text = err.read().decode("utf-8", "replace")
@@ -308,6 +308,7 @@ FAKE_COUNTRIES = ["China", "Malaysia", "Singapore", "USA"]      # labs-sg's Loca
 
 
 _lists = {}
+_loaders = {}      # (kind, company) -> the function that loads it (for the background refresh)
 LIST_SECONDS = 600
 
 
@@ -321,7 +322,26 @@ def _cached(kind, company, load):
     value = load()
     with _lock:
         _lists[key] = (time.time(), value)
+        _loaders[key] = load
     return value
+
+
+def oldest_list_age():
+    """Seconds since the oldest cached QuickBooks list was read, or None when none is cached."""
+    with _lock:
+        return max((time.time() - at for at, _ in _lists.values()), default=None)
+
+
+def refresh_lists(older_than=LIST_SECONDS - 30):
+    """Read again every cached QuickBooks list that is about to expire (background refresh)."""
+    with _lock:
+        stale = [(k, at) for k, (at, _) in _lists.items() if time.time() - at > older_than and k in _loaders]
+    for key, at in stale:
+        value = _loaders[key]()
+        with _lock:
+            hit = _lists.get(key)
+            if hit and hit[0] == at:   # not dropped by forget_lists() or re-read by a page meanwhile
+                _lists[key] = (time.time(), value)
 
 
 def forget_lists(company=None):
