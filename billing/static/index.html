@@ -31,6 +31,9 @@
   button.ghost, a.btn.ghost { background:#fff; color:var(--accent); }
   button.danger { background:#fff; color:var(--bad); border-color:var(--bad); }
   button.small { padding:3px 9px; font-size:13px; }
+  button.hold { background:#fff; color:#b45309; border-color:#d97706; }
+  .tag.hold { background:#fde7c7; color:#92400e; }
+  .note.hold { background:#fff4e0; border:1px solid #f1c27d; color:#7a4a06; }
   .actwrap { display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap; }
   .actwrap #iact { flex:1 1 420px; }
   .printbox { margin-left:auto; display:flex; gap:8px; flex-wrap:wrap; padding:10px 12px; background:#e7f4ea; border:2px solid #2e7d32; border-radius:8px; }
@@ -227,7 +230,7 @@ function companyName(key) { const c = ME.companies.find(c => c.key === key); ret
 function errorNote(err) { return `<div class="note bad">${h(err.message)}</div>`; }
 function statusTag(s, label) {
   const cls = { confirmed:"ok", mismatch:"bad", send_failed:"bad", submitted:"warn", draft:"", voided:"off", cancelled:"off",
-                approved:"warn", sending:"warn" }[s] ?? "";
+                approved:"warn", sending:"warn", po_hold:"hold" }[s] ?? "";
   return `<span class="tag ${cls}">${h(label || s)}</span>`;
 }
 function flash(el, text, kind = "ok") { el.innerHTML = `<div class="note ${kind}">${h(text)}</div>`; }
@@ -465,7 +468,7 @@ async function pageInvoice(sec, id) {
   const c = inv.can, ed = c.edit;
   const lines = inv.lines;
   const jobs = [...new Set(lines.map(l => l.job_number))];
-  sec.innerHTML = `<div class="head"><h2>${h(inv.customer_name)}</h2>${statusTag(inv.status, inv.status_label)}
+  sec.innerHTML = `<div class="head"><h2>${h(inv.customer_name)}</h2>${statusTag(inv.po_hold_at ? "po_hold" : inv.status, inv.status_label)}
       ${inv.supplemental ? `<span class="tag">Supplemental</span>` : ""}
       <span class="muted mono">${h(inv.ref)}</span>${inv.qb_doc_number ? `<span class="muted">QuickBooks invoice # <b>${h(inv.qb_doc_number)}</b></span>` : ""}</div>
     <div class="muted">QuickBooks company: <b>${h(inv.company)}</b> (${h(inv.company_name)}) · ${inv.country_location
@@ -536,15 +539,19 @@ async function pageInvoice(sec, id) {
       ${c.retry ? `<button id="iret">Try again</button>` : ""}
       ${c.recheck ? `<button class="ghost" id="ichk">Check again</button>` : ""}
       ${c.add_charge ? `<button class="ghost" id="iadd">${inv.supplemental ? "Add another charge" : "Add charge (supplemental invoice)"}</button>` : ""}
+      ${c.po_hold ? `<button class="hold" id="ihold">Hold for PO</button>` : ""}
+      ${c.po_release ? `<button class="hold" id="irel">Release hold</button>` : ""}
       ${c.change_sent ? `<button class="ghost" id="ichg">Change number, date, P.O. or installation</button>` : ""}
       ${c.correct ? `<button class="ghost" id="icorr">Correct lines or discount</button>` : ""}
       ${c.void ? `<button class="danger" id="ivoid">Void</button>` : ""}
       ${c.cancel ? `<button class="danger" id="ican">Cancel draft</button>` : ""}
       <a class="btn ghost" href="#/queue">Back to Ready to bill</a>
     </div>
-    ${inv.qb_invoice_id && !["voided", "cancelled", "sending"].includes(inv.status) ? `<div class="printbox">
+    ${c.print ? `<div class="printbox">
       <a class="btn green" href="/api/invoices/${inv.id}/pdf" target="_blank" rel="noopener">Print invoice</a>
       <a class="btn green" href="/api/invoices/${inv.id}/pdf?download=1">Download PDF</a></div>` : ""}</div>
+    ${inv.po_hold_at ? `<div class="note hold"><b>Hold for PO</b> since ${when(inv.po_hold_at)} by ${h(inv.po_hold_by || "")}${inv.po_hold_note ? `: ${h(inv.po_hold_note)}` : ""}.
+      Printing is off until the P.O. is changed (the hold then lifts by itself) or the hold is released.</div>` : ""}
     <div id="imsg"></div>
     <h3>History</h3>
     <table><tbody>${inv.events.map(e => `<tr><td class="muted" style="white-space:nowrap">${when(e.at)}</td><td>${h(e.actor || "")}</td>
@@ -664,6 +671,8 @@ async function pageInvoice(sec, id) {
   // A changed line is kept with that customer's price for the job (Ed, 2026-12-02).
   $$(".irm").forEach(b => b.onclick = () => run("remove-job", { job_number: b.dataset.j }));
   // Changing an invoice already in QuickBooks (Ed, 2026-12-02).
+  if ($("#ihold")) $("#ihold").onclick = () => ask("Hold for PO: what is it waiting for? (optional)", note => run("po-hold", { note }));
+  if ($("#irel")) $("#irel").onclick = () => run("po-release");
   if ($("#ichg")) $("#ichg").onclick = () => {
     $("#imsg").innerHTML = `<div class="card"><b>Change invoice ${h(inv.qb_doc_number || "")} in QuickBooks</b>
       <div class="muted">Saved straight to the same invoice in QuickBooks. A new invoice number is also written to the job log. If the customer already has the invoice, resend it from QuickBooks.</div>
@@ -724,7 +733,7 @@ function corrCard(inv) {
 const iState = { office: "", company: "", month: "", status: "", q: "" };
 async function pageInvoices(sec) {
   const statuses = [["submitted", "Waiting for approval"], ["draft", "Draft"], ["confirmed", "Confirmed"], ["mismatch", "Total mismatch"],
-                    ["send_failed", "Send failed"], ["voided", "Voided"], ["cancelled", "Cancelled"]];
+                    ["po_hold", "Hold for PO"], ["send_failed", "Send failed"], ["voided", "Voided"], ["cancelled", "Cancelled"]];
   sec.innerHTML = `<h2>Invoices</h2>
     <div class="grid">
       <label class="f">Search <input id="iq" value="${h(iState.q)}" placeholder="Customer, job #, invoice #"></label>
@@ -744,7 +753,7 @@ async function pageInvoices(sec) {
           <div class="muted mono" style="font-size:12px">${h(i.ref)}</div></td>
         <td>${when(i.built_at)}</td><td>${h(i.customer_name)}</td><td>${h(i.office)}</td><td>${h(i.company)}</td>
         <td class="mono">${h(i.jobs.join(", "))}</td><td style="text-align:right">${money(i.total_cents)}</td>
-        <td>${statusTag(i.status, i.status_label)}${i.open_changes ? ` <span class="tag bad">Changed in QuickBooks</span>` : ""}</td></tr>`).join("")}
+        <td>${statusTag(i.po_hold_at ? "po_hold" : i.status, i.status_label)}${i.open_changes ? ` <span class="tag bad">Changed in QuickBooks</span>` : ""}</td></tr>`).join("")}
       </tbody></table>` : `<div class="empty">No invoices match.</div>`;
     $$("tr.click", sec).forEach(tr => tr.onclick = () => { location.hash = "#/invoice/" + tr.dataset.id; });
   };

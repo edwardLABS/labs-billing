@@ -817,6 +817,10 @@ def allowed(user, inv):
         "corr_approve": mgr and s == "confirmed" and corr == "submitted",
         "corr_send_back": mgr and s == "confirmed" and corr == "submitted",
         "corr_cancel": (acct or mgr) and bool(corr),
+        # Hold for PO (Ed, 2026-12-03): in QuickBooks, waits for a revised P.O.; printing is off meanwhile.
+        "po_hold": (acct or mgr) and s in ("confirmed", "mismatch") and not inv.get("po_hold_at"),
+        "po_release": (acct or mgr) and bool(inv.get("po_hold_at")),
+        "print": bool(inv.get("qb_invoice_id")) and s not in ("voided", "cancelled", "sending") and not inv.get("po_hold_at"),
     }
 
 
@@ -831,7 +835,7 @@ def detail(user, inv_id):
     inv["events"] = db.rows("SELECT at, actor, action, detail FROM invoice_events WHERE invoice_id=? ORDER BY id", (inv["id"],))
     for e in inv["events"]:
         e["detail"] = json.loads(e["detail"]) if e["detail"] else None
-    inv["status_label"] = LABELS[inv["status"]]
+    inv["status_label"] = "Hold for PO" if inv.get("po_hold_at") else LABELS[inv["status"]]
     inv["company_name"] = config.COMPANIES.get(inv["company"], inv["company"])
     inv["country_location"] = country_location(inv["company"])
     if not inv["country_location"]:
@@ -889,6 +893,9 @@ def history(user, office="", company="", month="", status="", q=""):
     sql = ("SELECT i.*, (SELECT COUNT(*) FROM qb_changes c WHERE c.invoice_id=i.id AND c.resolved_at IS NULL) AS open_changes"
            " FROM invoices i WHERE i.office IN (" + ",".join("?" * len(offices)) + ")")
     args = list(offices)
+    if status == "po_hold":
+        sql += " AND i.po_hold_at IS NOT NULL"
+        status = ""
     for col, val in (("office", office), ("company", company), ("status", status)):
         if val:
             sql += f" AND i.{col}=?"
@@ -910,7 +917,7 @@ def history(user, office="", company="", month="", status="", q=""):
         jobs.setdefault(r["invoice_id"], []).append(r["job_number"])
     for f in found:
         f["jobs"] = sorted(jobs.get(f["id"], []))
-        f["status_label"] = LABELS[f["status"]]
+        f["status_label"] = "Hold for PO" if f.get("po_hold_at") else LABELS[f["status"]]
     return found
 
 
@@ -1750,6 +1757,42 @@ def change_sent(user, inv_id, body):
     db.run(f"UPDATE invoices SET {sets}, updated_at=? WHERE id=?", (*new.values(), int(time.time()), inv["id"]))
     _update_qb(_inv(inv["id"]), user.name, "Changed in QuickBooks from billing",
                {"changes": shown, "reason": reason}, memo="memo" in new, restore=restore)
+    fresh = _inv(inv["id"])
+    if "customer_ref" in new and fresh.get("po_hold_at") and fresh["status"] in ("confirmed", "mismatch"):
+        _release_po(fresh["id"], user.name, "P.O. changed")
+    return detail(user, inv["id"])
+
+
+def hold_po(user, inv_id, note=None):
+    """Hold for PO (Ed, 2026-12-03): the invoice is in QuickBooks but waits for the customer's revised P.O."""
+    inv = _inv(inv_id)
+    user.require(*ACCOUNTS)
+    user.require_office(inv["office"])
+    if not allowed(user, inv)["po_hold"]:
+        raise BLError("Only an invoice that is in QuickBooks, and not already on hold, can be put on Hold for PO.",
+                      code="forbidden", status=403)
+    note = str(note or "").strip()[:300] or None
+    with db.transaction():
+        db.run("UPDATE invoices SET po_hold_at=?, po_hold_by=?, po_hold_note=?, updated_at=? WHERE id=?",
+               (int(time.time()), user.name, note, int(time.time()), inv["id"]))
+        db.log(inv["id"], "Hold for PO", user.name, {"note": note})
+    return detail(user, inv["id"])
+
+
+def _release_po(inv_id, actor, why):
+    with db.transaction():
+        db.run("UPDATE invoices SET po_hold_at=NULL, po_hold_by=NULL, po_hold_note=NULL, updated_at=? WHERE id=?",
+               (int(time.time()), inv_id))
+        db.log(inv_id, "Hold for PO released", actor, {"why": why})
+
+
+def release_po(user, inv_id):
+    inv = _inv(inv_id)
+    user.require(*ACCOUNTS)
+    user.require_office(inv["office"])
+    if not allowed(user, inv)["po_release"]:
+        raise BLError("This invoice is not on Hold for PO.", code="forbidden", status=403)
+    _release_po(inv["id"], user.name, "Released by hand")
     return detail(user, inv["id"])
 
 
@@ -1912,6 +1955,8 @@ def invoice_pdf(user, inv_id):
     inv = _inv(inv_id)
     user.require(MANAGER, *ACCOUNTS)
     user.require_office(inv["office"])
+    if inv.get("po_hold_at") and inv.get("qb_invoice_id") and inv["status"] not in ("voided", "cancelled"):
+        raise BLError("This invoice is on Hold for PO. Change the P.O. or release the hold before printing it.")
     if not inv.get("qb_invoice_id") or inv["status"] in ("voided", "cancelled", "sending"):
         raise BLError("This invoice is not in QuickBooks yet. It can be printed once it is approved and sent.")
     try:

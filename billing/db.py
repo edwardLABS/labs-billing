@@ -389,6 +389,11 @@ def init():
              if POSTGRES else [r["name"] for r in rows("PRAGMA table_info(invoice_lines)")])
     if "service_date" not in lcols:
         _fetch("ALTER TABLE invoice_lines ADD COLUMN service_date TEXT")
+    # Hold for PO (Ed, 2026-12-03): a sent invoice waiting for the customer's revised P.O.
+    if "po_hold_at" not in cols:
+        _fetch("ALTER TABLE invoices ADD COLUMN po_hold_at BIGINT")
+        _fetch("ALTER TABLE invoices ADD COLUMN po_hold_by TEXT")
+        _fetch("ALTER TABLE invoices ADD COLUMN po_hold_note TEXT")
     if "corr_state" not in cols:
         _fetch("ALTER TABLE invoices ADD COLUMN corr_state TEXT")
         _fetch("ALTER TABLE invoices ADD COLUMN corr_data TEXT")

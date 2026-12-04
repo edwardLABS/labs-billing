@@ -873,6 +873,42 @@ class SentInvoiceChanges(unittest.TestCase):
         self.assertTrue(any(e["action"] == "Changed in QuickBooks from billing" for e in r["events"]))
         self.assertEqual(call(url, body, **mgr)[0], 400)                            # nothing changed
 
+    def test_hold_for_po(self):
+        """Ed, 2026-12-03: Hold for PO after approval; printing off; lifts when the P.O. changes or by hand."""
+        num, inv = self._sent()
+        base = f"/api/invoices/{inv['id']}"
+        self.assertEqual(call(base + "/po-hold", {"note": "waiting"}, role="Manager")[0], 403)
+        s, r = call(base + "/po-hold", {"note": "Revised PO from Acme"})
+        self.assertEqual(s, 200, r)
+        self.assertEqual((r["status"], r["status_label"], r["po_hold_note"]), ("confirmed", "Hold for PO", "Revised PO from Acme"))
+        self.assertFalse(r["can"]["print"])
+        self.assertTrue(r["can"]["po_release"])
+        self.assertEqual(call(base + "/po-hold", {})[0], 403)                      # already on hold
+        self.assertEqual(self._get(base + "/pdf")[0], 400)                         # no printing on hold
+        held = call("/api/invoices?status=po_hold")[1]
+        self.assertIn(inv["id"], [x["id"] for x in held])
+        # Changing the P.O. lifts the hold.
+        mgr = {"name": "Bob", "role": "AccountingManager"}
+        s, r = call(base + "/change-sent", {"customer_ref": "PO-REV2", "reason": "Revised PO"}, **mgr)
+        self.assertEqual(s, 200, r)
+        self.assertIsNone(r["po_hold_at"])
+        self.assertTrue(r["can"]["print"])
+        self.assertTrue(any(e["action"] == "Hold for PO released" for e in r["events"]))
+        # Or released by hand.
+        call(base + "/po-hold", {})
+        s, r = call(base + "/po-release", {})
+        self.assertEqual((s, r["po_hold_at"], r["status_label"]), (200, None, "Confirmed"))
+        self.assertEqual(call(base + "/po-release", {})[0], 403)
+
+    def _get(self, path):
+        import urllib.request
+        req = urllib.request.Request(BASE + path, headers={"X-Test-Role": "Accounting", "X-Test-Offices": "H,W,R", "X-Test-Name": "Ann"})
+        try:
+            with opener.open(req) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as err:
+            return err.code, err.read()
+
     def test_custom_number_on_draft(self):
         import time
         num = call("/api/test/add-job", {})[1]["job_number"]

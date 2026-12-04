@@ -160,6 +160,8 @@ def _post(path, environ):
             "recheck": lambda: billing.recheck(user, inv_id),
             "void": lambda: billing.void(user, inv_id, body.get("reason")),
             "change-sent": lambda: billing.change_sent(user, inv_id, body),
+            "po-hold": lambda: billing.hold_po(user, inv_id, body.get("note")),
+            "po-release": lambda: billing.release_po(user, inv_id),
             "correct": lambda: billing.start_correction(user, inv_id),
             "corr-line": lambda: billing.correction_line(user, inv_id, body.get("position"), body),
             "corr-discount": lambda: billing.correction_discount(user, inv_id, body.get("kind"), body.get("value")),
