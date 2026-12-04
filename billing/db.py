@@ -217,9 +217,14 @@ CREATE TABLE IF NOT EXISTS fake_qbo (
 )
 """
 
-_lock = threading.RLock()
+_lock = threading.RLock()      # desktop (SQLite): one shared connection, one statement at a time
 _conn = None
-_in_tx = threading.local()
+_in_tx = threading.local()     # .on / .conn: this thread is inside transaction() and uses .conn
+_tx_lock = threading.RLock()   # hosted: one transaction at a time, as before; plain statements don't wait for it
+POOL_SIZE = 4                  # hosted: up to this many statements run at once (several users no longer queue)
+_idle = []                     # hosted: open connections not in use right now
+_idle_lock = threading.Lock()
+_slots = threading.BoundedSemaphore(POOL_SIZE)
 
 
 def _connect():
@@ -234,51 +239,94 @@ def _connect():
     return conn
 
 
+def _take():
+    """A pooled connection (hosted). Waits while all POOL_SIZE connections are busy."""
+    _slots.acquire()
+    with _idle_lock:
+        conn = _idle.pop() if _idle else None
+    if conn is not None and not conn.closed:
+        return conn
+    try:
+        return _connect()
+    except BaseException:
+        _slots.release()
+        raise
+
+
+def _give(conn, broken=False):
+    """Put a connection back for the next statement, or close it if it dropped or was left mid-transaction."""
+    try:
+        if broken or conn.closed or conn.info.transaction_status.name != "IDLE":
+            drop = [conn]
+            if broken:   # the database restarted or the network dropped: the idle ones are likely dead too
+                with _idle_lock:
+                    drop += _idle[:]
+                    _idle.clear()
+            for c in drop:
+                try:
+                    c.close()
+                except Exception:
+                    pass
+        else:
+            with _idle_lock:
+                _idle.append(conn)
+    finally:
+        _slots.release()
+
+
+def _execute(conn, sql, args, want):
+    with timing.measure("db"):
+        cur = conn.execute(sql, args)
+        if want == "all":
+            return [dict(r) for r in cur.fetchall()]
+        if want == "id":
+            return cur.fetchone()["id"] if POSTGRES else cur.lastrowid
+    return None
+
+
 def _fetch(sql, args=(), want="none"):
-    """Run one statement on the shared connection (one at a time), reconnecting once if it dropped."""
+    """Run one statement, reconnecting once if the connection dropped.
+
+    Hosted: on a pooled connection, so requests from several users run at the same time; inside
+    transaction() on that transaction's own connection. Desktop: on one shared SQLite connection."""
     global _conn
-    if POSTGRES:
-        sql = sql.replace("?", "%s")
-    with _lock:
-        for attempt in (1, 2):
+    if not POSTGRES:
+        with _lock:
             if _conn is None:
                 _conn = _connect()
-            try:
-                with timing.measure("db"):
-                    cur = _conn.execute(sql, args)
-                    if want == "all":
-                        return [dict(r) for r in cur.fetchall()]
-                    if want == "id":
-                        return cur.fetchone()["id"] if POSTGRES else cur.lastrowid
-                if want == "all":
-                    return [dict(r) for r in cur.fetchall()]
-                if want == "id":
-                    return cur.fetchone()["id"] if POSTGRES else cur.lastrowid
-                return None
-            except Exception as err:
-                dropped = POSTGRES and type(err).__name__ in ("OperationalError", "InterfaceError")
-                if dropped and attempt == 1 and not getattr(_in_tx, "on", False):
-                    _conn = None
-                    continue
-                raise
+            return _execute(_conn, sql, args, want)
+    sql = sql.replace("?", "%s")
+    held = getattr(_in_tx, "conn", None)
+    if held is not None:
+        return _execute(held, sql, args, want)
+    for attempt in (1, 2):
+        conn = _take()
+        try:
+            result = _execute(conn, sql, args, want)
+        except BaseException as err:
+            dropped = conn.closed or type(err).__name__ in ("OperationalError", "InterfaceError")
+            _give(conn, broken=dropped or not isinstance(err, Exception))
+            if dropped and attempt == 1:
+                continue
+            raise
+        _give(conn)
+        return result
 
 
 @contextlib.contextmanager
 def transaction():
-    """Everything inside happens completely or not at all. Other requests wait meanwhile."""
+    """Everything inside happens completely or not at all. Other transactions wait meanwhile
+    (hosted, plain reads and single statements from other users carry on)."""
     global _conn
-    with _lock:
-        if getattr(_in_tx, "on", False):   # already inside one
-            yield
-            return
-        if _conn is None:
-            _conn = _connect()
-        _in_tx.on = True
-        try:
-            if POSTGRES:
-                with _conn.transaction():
-                    yield
-            else:
+    if getattr(_in_tx, "on", False):   # already inside one
+        yield
+        return
+    if not POSTGRES:
+        with _lock:
+            if _conn is None:
+                _conn = _connect()
+            _in_tx.on = True
+            try:
                 _conn.execute("BEGIN IMMEDIATE")
                 try:
                     yield
@@ -286,8 +334,18 @@ def transaction():
                     _conn.execute("ROLLBACK")
                     raise
                 _conn.execute("COMMIT")
+            finally:
+                _in_tx.on = False
+        return
+    with _tx_lock:
+        conn = _take()
+        _in_tx.on, _in_tx.conn = True, conn
+        try:
+            with conn.transaction():
+                yield
         finally:
-            _in_tx.on = False
+            _in_tx.on, _in_tx.conn = False, None
+            _give(conn)
 
 
 def init():
