@@ -46,8 +46,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build app.zip (same files the old Cloud Shell deploy sent)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build app.zip with its Python packages included
+        # Packages are installed here, on GitHub's machine, so the shared Azure server (1 CPU) only
+        # unzips and starts the app. Azure side: SCM_DO_BUILD_DURING_DEPLOYMENT=false,
+        # PYTHONPATH=/home/site/wwwroot/.python_packages/lib/site-packages, startup "python -m gunicorn ...".
         run: |
+          pip install --disable-pip-version-check -q -r requirements.txt --target .python_packages/lib/site-packages
           zip -qr app.zip . -x '.git/*' '.github/*' 'tests/*' 'data/*' '__pycache__/*' '*/__pycache__/*' \
             settings.txt setup-azure.sh '*.bat' '*.command'
           unzip -l app.zip | tail -1
@@ -89,16 +96,63 @@ jobs:
           done
           echo "Other apps still busy after 30 minutes; not deploying. Re-run this workflow later."
           exit 1
-      - name: Deploy (Azure builds it, as before)
+      - name: Azure settings for a pre-built package (changes only what differs)
+        # Changing a setting restarts the app, so this only writes when something is different.
+        run: |
+          PP=/home/site/wwwroot/.python_packages/lib/site-packages
+          CUR_BUILD=$(az webapp config appsettings list -n "$WEBAPP" -g "$RESOURCE_GROUP" --query "[?name=='SCM_DO_BUILD_DURING_DEPLOYMENT'].value | [0]" -o tsv)
+          CUR_PP=$(az webapp config appsettings list -n "$WEBAPP" -g "$RESOURCE_GROUP" --query "[?name=='PYTHONPATH'].value | [0]" -o tsv)
+          if [ "$CUR_BUILD" != false ] || [ "$CUR_PP" != "$PP" ]; then
+            echo "Setting SCM_DO_BUILD_DURING_DEPLOYMENT=false and PYTHONPATH"
+            az webapp config appsettings set -n "$WEBAPP" -g "$RESOURCE_GROUP" -o none \
+              --settings SCM_DO_BUILD_DURING_DEPLOYMENT=false PYTHONPATH="$PP"
+          fi
+          CMD=$(az webapp config show -n "$WEBAPP" -g "$RESOURCE_GROUP" --query appCommandLine -o tsv)
+          case "$CMD" in
+            "python -m gunicorn "*) echo "Startup already: $CMD" ;;
+            "gunicorn "*) NEW="python -m ${CMD}"; echo "Startup -> $NEW"
+                          az webapp config set -n "$WEBAPP" -g "$RESOURCE_GROUP" --startup-file "$NEW" -o none ;;
+            *) echo "Unexpected startup command: $CMD"; exit 1 ;;
+          esac
+          # A settings change restarts Azure's deploy service (Kudu). Deploying before it is back
+          # gets the deploy cancelled and run with the old "build on server" setting. Wait for it.
+          T=$(az account get-access-token --query accessToken -o tsv)
+          for i in $(seq 1 40); do
+            V=$(curl -s -m 30 -H "Authorization: Bearer $T" "https://$WEBAPP.scm.azurewebsites.net/api/settings" \
+                | python3 -c "import sys,json; print(json.load(sys.stdin).get('SCM_DO_BUILD_DURING_DEPLOYMENT',''))" 2>/dev/null || true)
+            echo "$(date -u +%T) deploy service sees SCM_DO_BUILD_DURING_DEPLOYMENT=$V"
+            [ "$V" = false ] && break
+            [ "$i" = 40 ] && { echo "Deploy service never picked up the new setting; not deploying."; exit 1; }
+            sleep 20
+          done
+          sleep 30
+      - name: Deploy (Azure only unzips; no build on the server)
         uses: azure/webapps-deploy@v3
         with:
           app-name: ${{ env.WEBAPP }}
           package: app.zip
+      - name: Remove any old server-side build (it would be started instead of this one)
+        run: |
+          T=$(az account get-access-token --query accessToken -o tsv)
+          V="https://$WEBAPP.scm.azurewebsites.net/api/vfs/site/wwwroot"
+          # Files left by the old "build on Azure" setup. If the manifest stays, Azure starts the old
+          # packed build instead of these packages, so remove both before the restart.
+          for f in oryx-manifest.toml output.tar.zst; do
+            C=$(curl -s -o /dev/null -w '%{http_code}' -m 30 -H "Authorization: Bearer $T" "$V/$f" || true)
+            echo "$f: HTTP $C"
+            if [ "$C" = 200 ]; then
+              D=$(curl -s -o /dev/null -w '%{http_code}' -m 60 -X DELETE -H "If-Match: *" -H "Authorization: Bearer $T" "$V/$f" || true)
+              echo "Removed old $f: HTTP $D"
+              C=$(curl -s -o /dev/null -w '%{http_code}' -m 30 -H "Authorization: Bearer $T" "$V/$f" || true)
+              [ "$C" = 404 ] || { echo "Could not remove $f (HTTP $C); not restarting."; exit 1; }
+            fi
+          done
+      - name: Restart (without it this app keeps serving the old code)
+        run: az webapp restart -n "$WEBAPP" -g "$RESOURCE_GROUP"
       - name: Wait until the app answers
         run: |
           URL="https://$WEBAPP.azurewebsites.net$HEALTH_PATH"
-          # The deploy recycles the container itself (no extra restart: each one costs minutes of
-          # CPU on the shared server). Give the old container time to stop before checking.
+          # Give the old container time to stop so its 200 isn't taken as success.
           sleep 90
           for i in $(seq 1 60); do
             CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$URL" || true)
