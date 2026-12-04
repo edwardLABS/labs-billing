@@ -778,6 +778,32 @@ class CustomJobNumbers(unittest.TestCase):
         self.assertEqual(billing.jobs_mentioned(f"{custom} Sampling, W26A001 test"), {custom, "W26A001"})
         self.assertEqual(billing.jobs_mentioned(f"{custom}-2 other"), set())
 
+    def test_supplemental_job_notes_parent_invoice(self):
+        """Ed, 2026-12-03: a supplemental job (26-W-A001.1) is billed as a new invoice that notes the parent's invoice."""
+        import json
+        from billing import joblog
+        parent = call("/api/test/add-job", {})[1]["job_number"]
+        price_all(parent, {"qty": 1, "rate": "300", "qb_item_id": "200", "description": "Sampling"})
+        s, first = build_and_send([row(parent, "Acme Marine")])
+        self.assertEqual(first["status"], "confirmed")
+        num = call("/api/test/add-job", {})[1]["job_number"]
+        data = json.loads(db.row("SELECT data FROM fake_jobs WHERE job_number=?", (num,))["data"])
+        data.update(job_number=parent + ".1", parent_job_number=parent)
+        db.run("DELETE FROM fake_jobs WHERE job_number=?", (num,))
+        joblog._fake_save(data)
+        joblog.forget()
+        supp = parent + ".1"
+        price_all(supp, {"qty": 1, "rate": "120", "qb_item_id": "200", "description": "Extra test"})
+        s, draft = call("/api/invoices", {"rows": [row(supp, "Acme Marine")]})
+        self.assertEqual(s, 201, draft)
+        self.assertIn(f"Supplement to {parent}, invoice {first['qb_doc_number']}", draft["memo"])
+        s, inv = build_and_send([row(supp, "Gulf Shipping")])
+        self.assertEqual(inv["status"], "confirmed")
+        self.assertNotEqual(inv["qb_doc_number"], first["qb_doc_number"])   # a new invoice
+        self.assertIn(f"Supplement to {parent}, invoice", inv["memo"])
+        s, again = call(f"/api/invoices/{first['id']}")
+        self.assertEqual((again["status"], again["total_cents"]), ("confirmed", first["total_cents"]))   # original untouched
+
     def test_job_number_with_a_dot_prices_and_bills(self):
         """Ed, 2026-12-03: custom job numbers like 65656.1."""
         import json

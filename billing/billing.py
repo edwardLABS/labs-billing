@@ -539,12 +539,33 @@ def job_list(numbers, limit=700):
     return text
 
 
+def supplement_notes(picked):
+    """Supplemental jobs (job log "Add supplemental job", Ed 2026-12-03): a new job like 26-W-A001.1 linked to a job
+    that was already billed. It is billed as a normal new invoice; the draft notes the parent job and its invoice."""
+    out = []
+    for job, c in picked:
+        parent = (job.get("parent_job_number") or "").strip()
+        if not parent:
+            continue
+        found = db.rows("SELECT DISTINCT i.qb_doc_number, i.inv_number, i.register_id FROM invoices i"
+                        " JOIN invoice_lines l ON l.invoice_id=i.id"
+                        " WHERE l.job_number=? AND i.status NOT IN ('voided','cancelled') AND i.parent_id IS NULL"
+                        " ORDER BY i.id", (parent,))
+        mine = [f for f in found if f["register_id"] == c.get("register_id")]
+        numbers = sorted({f["qb_doc_number"] or f["inv_number"] for f in mine if f["qb_doc_number"] or f["inv_number"]})
+        line = f"Supplement to {parent}, invoice {', '.join(numbers) if numbers else 'not found in billing for this customer'}"
+        if line not in out:
+            out.append(line)
+    return out
+
+
 def _header(picked):
     job0, c0 = picked[0]
     refs = sorted({c.get("customer_ref") for _, c in picked if c.get("customer_ref")})
     instructions = sorted({c.get("billing_instructions") for _, c in picked if c.get("billing_instructions")})
     numbers = sorted({j["job_number"] for j, _ in picked})
     memo = "Jobs: " + job_list(numbers)
+    memo += "".join("\n" + s for s in supplement_notes(picked))
     if refs:
         memo += "\nCustomer ref # / PO: " + ", ".join(refs)
     return {"company": job0["company"], "office": job0["office"], "register_id": c0["register_id"],

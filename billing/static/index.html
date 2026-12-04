@@ -475,6 +475,7 @@ async function pageInvoice(sec, id) {
         ? `Office: <b>${h(officeName(inv.office))}</b> · Country (QuickBooks Location): <b>${h(inv.location_name || "not picked")}</b>`
         : `Location: <b>${h(inv.location_name || "not set")}</b> (${h(officeName(inv.office))})`} ${inv.customer_ref ? `· Customer ref # / PO: <b>${h(inv.customer_ref)}</b>` : ""}</div>
     ${inv.note ? `<div class="note warn">Billing instructions: ${h(inv.note)}</div>` : ""}
+    ${(inv.memo || "").split("\n").filter(l => l.startsWith("Supplement to ")).map(l => `<div class="note">${h(l)}</div>`).join("")}
     ${inv.parent ? `<div class="note">Additional charges to invoice <a href="#/invoice/${inv.parent.id}">${h(inv.parent.qb_doc_number || inv.parent.inv_number || inv.parent.ref)}</a>.
         That invoice is not changed.</div>` : ""}
     ${inv.supplements.length ? `<div class="note">Supplemental invoices for these jobs:
