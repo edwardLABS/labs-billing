@@ -50,6 +50,12 @@ def ready_jobs(force=False):
         return found
 
 
+def ready_age():
+    """Seconds since the Ready to bill list was fetched, or None if it isn't cached."""
+    with _cache_lock:
+        return None if _cache["jobs"] is None else time.time() - _cache["at"]
+
+
 def forget():
     with _cache_lock:
         _cache["jobs"] = None
@@ -238,11 +244,15 @@ FAKE_SCOPES = [{"id": 1, "name": "Sampling", "active": True}, {"id": 2, "name": 
 _scopes = {"at": 0, "list": None}
 
 
-def scopes():
+def scopes_age():
+    return None if config.JOBLOG_MODE != "live" or _scopes["list"] is None else time.time() - _scopes["at"]
+
+
+def scopes(force=False):
     """Every job scope with its stable id, retired ones included (active false)."""
     if config.JOBLOG_MODE != "live":
         return FAKE_SCOPES
-    if _scopes["list"] is None or time.time() - _scopes["at"] > 300:
+    if force or _scopes["list"] is None or time.time() - _scopes["at"] > 300:
         found = _live("GET", "/api/svc/billing/scopes")
         _scopes.update(at=time.time(), list=[{"id": s["id"], "name": s["name"], "active": bool(s.get("active", True))}
                                              for s in found])

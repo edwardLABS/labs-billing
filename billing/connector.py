@@ -56,6 +56,21 @@ def _all(force=False):
         return found
 
 
+def list_age():
+    """Seconds since the customer list was fetched; None if not cached, or the connector failed in the last minute."""
+    with _lock:
+        if _cache["list"] is None:
+            return None
+        if _cache["error"] is not None and time.time() - _cache["failed_at"] < FAIL_SECONDS:
+            return None
+        return time.time() - _cache["at"]
+
+
+def realms_age():
+    with _lock:
+        return None if _realms["map"] is None else time.time() - _realms["at"]
+
+
 def customers(q=""):
     q = q.strip().lower()
     return [{"id": c["id"], "name": c["name"], "active": c.get("active", True), "companies": sorted((c.get("files") or {}).keys())}
