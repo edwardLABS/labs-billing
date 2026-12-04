@@ -72,6 +72,8 @@ def _get(path, q, environ):
         raise Response(200, (STATIC / "index.html").read_bytes(), "text/html")
     if path in ("/privacy", "/terms"):     # public (excluded from sign-in), linked from the Intuit app listing
         raise Response(200, (STATIC / (path[1:] + ".html")).read_bytes(), "text/html")
+    if path == "/sample-report.pdf" and config.JOBLOG_MODE != "live":   # desktop test mode only
+        raise Response(200, (STATIC / "sample-report.pdf").read_bytes(), "application/pdf")
     if path == "/logo.png":
         raise Response(200, (STATIC / "logo.png").read_bytes(), "image/png", {"Cache-Control": "max-age=86400"})
     if path == "/qbo/callback":
@@ -89,6 +91,9 @@ def _get(path, q, environ):
         return me(user)
     if path == "/api/queue":
         return billing.queue(user, q.get("office", ""), q.get("company", ""), force=q.get("refresh") == "1")
+    m = re.fullmatch(r"/api/jobs/([A-Za-z0-9][A-Za-z0-9.\-]*)/reports", path)
+    if m:
+        return billing.job_reports(user, m.group(1))
     if path == "/api/invoices":
         return billing.history(user, q.get("office", ""), q.get("company", ""), q.get("month", ""),
                                q.get("status", ""), q.get("q", ""))

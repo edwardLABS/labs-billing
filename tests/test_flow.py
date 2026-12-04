@@ -778,6 +778,28 @@ class CustomJobNumbers(unittest.TestCase):
         self.assertEqual(billing.jobs_mentioned(f"{custom} Sampling, W26A001 test"), {custom, "W26A001"})
         self.assertEqual(billing.jobs_mentioned(f"{custom}-2 other"), set())
 
+    def test_job_reports(self):
+        """Ed, 2026-12-04: reports uploaded on a job show in billing; the PDF opens from storage via a short-lived link."""
+        import json
+        from billing import joblog
+        num = call("/api/test/add-job", {})[1]["job_number"]
+        data = json.loads(db.row("SELECT data FROM fake_jobs WHERE job_number=?", (num,))["data"])
+        data["reports"] = [{"id": 7, "name": f"{num} COA 1.pdf", "type": "COA"}, {"id": 8, "name": f"{num} Other 1.pdf", "type": "Other"}]
+        joblog._fake_save(data)
+        joblog.forget()
+        r = queue()[(num, "Acme Marine")]
+        self.assertEqual([x["type"] for x in r["reports"]], ["COA", "Other"])
+        self.assertNotIn("url", r["reports"][0])                       # no links in the list
+        s, got = call(f"/api/jobs/{num}/reports")
+        self.assertEqual(s, 200, got)
+        self.assertEqual([x["name"] for x in got["reports"]], [f"{num} COA 1.pdf", f"{num} Other 1.pdf"])
+        self.assertTrue(all(x["url"] for x in got["reports"]))
+        self.assertEqual(call(f"/api/jobs/{num}/reports", offices="R")[0], 403)   # other office
+        self.assertEqual(call("/api/jobs/NOPE999/reports")[0], 404)
+        price_all(num, {"qty": 1, "rate": "300", "qb_item_id": "200", "description": "Sampling"})
+        s, draft = call("/api/invoices", {"rows": [row(num, "Acme Marine")]})
+        self.assertEqual(draft["job_reports"], {num: 2})
+
     def test_supplemental_job_notes_parent_invoice(self):
         """Ed, 2026-12-03: a supplemental job (26-W-A001.1) is billed as a new invoice that notes the parent's invoice."""
         import json

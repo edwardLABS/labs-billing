@@ -65,6 +65,26 @@ def job(number, force=False):
     return next((j for j in ready_jobs(force) if j["job_number"] == number), None)
 
 
+def reports(number):
+    """PDF reports uploaded on a job (COA / Inspection / Other), each with a fresh read-only link to Azure storage
+    (valid ~10 min). Billing never downloads the file: the browser opens the link (Ed, 2026-12-04)."""
+    if config.JOBLOG_MODE == "live":
+        import urllib.parse
+        found = _live("GET", "/api/svc/billing/reports?job=" + urllib.parse.quote(number, safe="")) or []
+        found = found.get("reports", []) if isinstance(found, dict) else found
+    else:
+        j = _fake(number) or {}
+        found = [dict(r, url=f"/sample-report.pdf?r={r.get('id')}") for r in j.get("reports") or []]
+    out = []
+    for r in found:
+        url = str(r.get("url") or "")
+        if not (url.startswith("https://") or (config.JOBLOG_MODE != "live" and url.startswith("/sample-report.pdf"))):
+            url = ""
+        out.append({"id": r.get("id"), "name": r.get("name") or "", "type": r.get("type") or "", "url": url,
+                    "uploaded_at": r.get("uploaded_at")})
+    return out
+
+
 def set_company(number, company, actor):
     forget()
     if config.JOBLOG_MODE == "live":
@@ -206,7 +226,8 @@ SAMPLE_JOBS = [
     {"job_number": "H26A021", "office": "H", "company": "labs-sg", "description": "Lab testing of retained sample",
      "scope_id": 5, "scope": "Testing only", "job_date": "2026-11-14",
      "customers": [_c(2101, 3, "Delta Oil", 100)], "costs": []},
-    {"job_number": "W26A044", "office": "W", "company": "labs", "description": "Discharge survey, MT Pacific", "installation_id": 51, "installation": "Port of Long Beach",
+    {"job_number": "W26A044", "office": "W", "company": "labs", "description": "Discharge survey, MT Pacific",
+     "reports": [{"id": 1, "name": "W26A044 COA 1.pdf", "type": "COA"}, {"id": 2, "name": "W26A044 Inspection 1.pdf", "type": "Inspection"}], "installation_id": 51, "installation": "Port of Long Beach",
      "scope_id": 4, "scope": "Discharge", "job_date": "2026-11-18",
      "customers": [_c(4401, 4, "Chevron Marine Products", 100, "CMP-889")],
      "costs": [{"id": 13, "cost_type": "Mileage", "description": "142 miles", "amount_cents": 8550, "payer": "split"}]},

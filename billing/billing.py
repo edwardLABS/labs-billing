@@ -413,6 +413,7 @@ def _queue_rows(jobs, taken):
                 "price": price, "invoice": {"id": inv["id"], "ref": inv["ref"], "status": LABELS[inv["status"]], "state": inv["status"]} if inv else None,
                 "customers": len(job["customers"]),
                 "currency": connector.currency(c["register_id"], job["company"]),
+                "reports": [{"name": r.get("name"), "type": r.get("type")} for r in job.get("reports") or []],
             })
     return out
 
@@ -537,6 +538,21 @@ def job_list(numbers, limit=700):
     if len(text) > limit:
         text = text[:limit].rsplit(", ", 1)[0] + f" and more ({len(numbers)} jobs in all)"
     return text
+
+
+def job_reports(user, number):
+    """Reports uploaded on a job in the job log, with short-lived links that open the PDF from storage."""
+    user.require(MANAGER, *ACCOUNTS)
+    j = joblog.job(number)
+    if j:
+        user.require_office(j["office"])
+    else:
+        seen = db.row("SELECT i.office FROM invoices i JOIN invoice_lines l ON l.invoice_id=i.id WHERE l.job_number=?"
+                      " ORDER BY i.id DESC LIMIT 1", (number,))
+        if not seen:
+            raise BLError("Billing doesn't know this job.", code="not_found", status=404)
+        user.require_office(seen["office"])
+    return {"job_number": number, "reports": joblog.reports(number)}
 
 
 def supplement_notes(picked):
@@ -898,6 +914,14 @@ def detail(user, inv_id):
         disc = discount_cents(corr, sub)
         inv["correction"] = {**corr, "state": inv["corr_state"], "subtotal_cents": sub, "discount_cents": disc,
                              "total_cents": sub - disc}
+    inv["job_reports"] = {}
+    for n in sorted({l["job_number"] for l in inv["lines"] if l.get("job_number")}):
+        try:
+            j = joblog.job(n)
+        except BLError:
+            j = None
+        if j and j.get("reports"):
+            inv["job_reports"][n] = len(j["reports"])
     if inv["status"] in EDITABLE:
         try:
             inv["stale"] = not _same(inv["lines"], _fresh_lines(inv, force=False))

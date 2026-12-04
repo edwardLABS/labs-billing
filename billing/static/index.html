@@ -31,6 +31,8 @@
   button.ghost, a.btn.ghost { background:#fff; color:var(--accent); }
   button.danger { background:#fff; color:var(--bad); border-color:var(--bad); }
   button.small { padding:3px 9px; font-size:13px; }
+  .rptlist { margin-top:4px; font-family:system-ui, -apple-system, "Segoe UI", sans-serif; font-size:13px; font-weight:normal; min-width:15em; }
+  .rptlist a { overflow-wrap:anywhere; }
   button.hold { background:#fff; color:#b45309; border-color:#d97706; }
   .tag.hold { background:#fde7c7; color:#92400e; }
   .note.hold { background:#fff4e0; border:1px solid #f1c27d; color:#7a4a06; }
@@ -120,6 +122,22 @@ const bankCard = (b = {}) => `<div class="card qbank" data-id="${h(b.id || "")}"
   <div class="grid">${BANK_FIELDS.map(([k, l]) => k === "bank_address"
     ? `<label class="f">${l} <textarea class="qbf" data-k="${k}" rows="2" maxlength="300">${h(b[k] || "")}</textarea></label>`
     : `<label class="f">${l} <input class="qbf" data-k="${k}" maxlength="120" value="${h(b[k] || "")}"></label>`).join("")}</div></div>`;
+// Job reports (COA / Inspection / Other) from the job log. The PDF opens straight from storage (Ed, 2026-12-04).
+const reportsBtn = (job, n) => n ? ` <button type="button" class="small ghost rpt" data-job="${h(job)}">Reports (${n})</button>` : "";
+document.addEventListener("click", async e => {
+  const b = e.target.closest(".rpt"); if (!b) return;
+  const box = b.nextElementSibling && b.nextElementSibling.classList.contains("rptlist") ? b.nextElementSibling : null;
+  if (box) { box.remove(); return; }
+  b.disabled = true;
+  try {
+    const r = await api(`/api/jobs/${encodeURIComponent(b.dataset.job)}/reports`);
+    b.insertAdjacentHTML("afterend", `<div class="rptlist">${r.reports.length ? r.reports.map(x => x.url
+      ? `<div><span class="tag">${h(x.type)}</span> <a href="${h(x.url)}" target="_blank" rel="noopener noreferrer">${h(x.name)}</a></div>`
+      : `<div><span class="tag">${h(x.type)}</span> ${h(x.name)} <span class="muted">(no link)</span></div>`).join("")
+      : `<div class="muted">No reports on this job any more.</div>`}<div class="muted">Links work for about 10 minutes.</div></div>`);
+  } catch (err) { b.insertAdjacentHTML("afterend", `<div class="rptlist">${errorNote(err)}</div>`); }
+  b.disabled = false;
+});
 const dateInput = (id, iso) => `<span class="dbox"><input id="${id}" value="${h(fmtDay(iso))}" placeholder="25 Nov 2026" size="12" autocomplete="off"
   ><button type="button" class="btn ghost dpk" data-for="${id}" title="Pick a date" aria-label="Pick a date">&#128197;</button
   ><input type="date" class="dpv" data-for="${id}" tabindex="-1" aria-hidden="true"></span>`;
@@ -337,7 +355,7 @@ async function pageQueue(sec, msg) {
         const amount = priced ? cur(r.currency) + money(r.amount_cents) : `<span class="tag warn">${p && p.needs === "qty" ? "Needs qty" : "Needs price"}</span>`;
         return `<tr data-row="${r.row_id}">
           ${acct() ? `<td><input type="checkbox" class="qt" value="${r.row_id}" ${r.invoice || !priced ? "disabled" : ""} aria-label="Tick"></td>` : ""}
-          <td class="jobno">${h(r.job_number)}</td><td>${h(r.customer_name)}${r.customer_ref ? `<div class="muted">Customer ref # / PO: ${h(r.customer_ref)}</div>` : ""}</td>
+          <td class="jobno">${h(r.job_number)}${reportsBtn(r.job_number, (r.reports || []).length)}</td><td>${h(r.customer_name)}${r.customer_ref ? `<div class="muted">Customer ref # / PO: ${h(r.customer_ref)}</div>` : ""}</td>
           <td>${r.share_pct}%</td><td>${h(fmtDay(r.job_date))}</td><td>${h(r.scope)}${r.installation || r.location ? `<div class="muted">${h([r.location, r.installation].filter(Boolean).join(" · "))}</div>` : ""}</td>
           <td style="text-align:right">${amount}${p && p.source === "manual" ? `<div class="muted">typed by hand</div>` : ""}</td>
           <td>${h(r.company)}</td><td>${h(r.office)}</td>
@@ -496,6 +514,7 @@ async function pageInvoice(sec, id) {
     <div class="scroll"><table style="margin-top:12px"><thead><tr><th>Job #</th><th>Description</th><th>Product/service</th><th style="text-align:right">Amount</th></tr></thead><tbody>
       ${lines.map((l, i) => { const le = ed && !inv.supplemental && inv.items && ["service", "cost"].includes(l.kind);
         return `<tr data-p="${l.position}"><td class="jobno">${i === 0 || lines[i - 1].job_number !== l.job_number ? h(l.job_number)
+          + reportsBtn(l.job_number, (inv.job_reports || {})[l.job_number] || 0)
           + (l.service_date ? `<div class="muted" style="font-size:12px;font-family:inherit">${h(fmtDay(l.service_date))}</div>` : "") : ""}</td>
         <td>${le ? `<input class="ild" value="${h(l.description.replace(l.job_number + " ", ""))}" style="width:100%" aria-label="Description">`
               : h(l.description.replace(l.job_number + " ", ""))}${inv.supplemental && ed ? ` <button class="small ghost iec" data-p="${l.position}">Edit</button>` : ""}${inv.supplemental && ed && lines.length > 1 ? ` <button class="small ghost irc" data-p="${l.position}">Remove</button>` : ""}</td>
