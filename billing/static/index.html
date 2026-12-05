@@ -79,13 +79,41 @@
   .linkish { background:none; border:0; color:var(--accent); padding:0; text-decoration:underline; cursor:pointer; font-size:14px; }
   @media (max-width:640px) { .big { font-size:30px; } header .who { margin-left:0; } }
 .fixed { padding: 7px 0; font-weight: 600; }
+  /* Dark mode (Ed, 2026-12-04). Saved per person; printing always uses the light look. */
+  .themebtn { background:transparent; border:1px solid #7fc4c4; color:#fff; padding:3px 10px; font-size:13px; }
+  @media screen {
+    html[data-theme="dark"] { color-scheme:dark;
+      --ink:#e3e8ee; --muted:#9aa7b4; --line:#334150; --bg:#11171d; --card:#1a222b;
+      --accent:#5aa2e6; --ok:#6fd39b; --okbg:#173326; --warn:#f0b558; --warnbg:#3a2c12; --bad:#f28b82; --badbg:#3d1d1b; }
+    html[data-theme="dark"] header { background:#0b3f3f; }
+    html[data-theme="dark"] input, html[data-theme="dark"] select, html[data-theme="dark"] textarea { background:#0f151b; border-color:#46545f; }
+    html[data-theme="dark"] button:not(.ghost):not(.danger):not(.hold):not(.themebtn):not(.linkish), html[data-theme="dark"] a.btn:not(.ghost):not(.green) { background:#1f6fb8; border-color:#1f6fb8; }
+    html[data-theme="dark"] button.ghost, html[data-theme="dark"] a.btn.ghost, html[data-theme="dark"] button.danger { background:transparent; }
+    html[data-theme="dark"] button.hold { background:transparent; color:#f5b46a; border-color:#d97706; }
+    html[data-theme="dark"] .tag { background:#24364d; color:#b9d6f5; }
+    html[data-theme="dark"] .tag.warn { background:var(--warnbg); color:var(--warn); }
+    html[data-theme="dark"] .tag.bad { background:var(--badbg); color:var(--bad); }
+    html[data-theme="dark"] .tag.ok { background:var(--okbg); color:var(--ok); }
+    html[data-theme="dark"] .tag.off { background:#2a323b; color:var(--muted); }
+    html[data-theme="dark"] .tag.hold { background:#4a3010; color:#f8c98a; }
+    html[data-theme="dark"] .note.hold { background:#3a2a12; border-color:#7a5520; color:#f5d29a; }
+    html[data-theme="dark"] .printbox { background:#15301a; border-color:#3f9a45; }
+    html[data-theme="dark"] tr.click:hover td, html[data-theme="dark"] .results div:hover { background:#22303e; }
+    html[data-theme="dark"] .results { background:var(--card); box-shadow:0 4px 14px rgba(0,0,0,.5); }
+    html[data-theme="dark"] .test { background:#b88a1e; color:#1d1500; }
+  }
 </style>
+<script>
+  // Apply the last-used look before the page draws (no white flash); the saved choice comes from /api/me.
+  try { if (localStorage.getItem("bl-theme") === "dark") document.documentElement.dataset.theme = "dark"; } catch (e) {}
+</script>
 </head>
 <body>
 <header>
   <img class="logo" src="/logo.png" alt="L.A.B.S."><h1>Billing <span class="muted" id="ver" style="font-size:13px;font-weight:normal">V1.01</span></h1>
   <nav id="nav"></nav>
   <div class="who" id="who"></div>
+  <button type="button" class="themebtn" id="themebtn" aria-label="Switch light or dark mode">Dark mode</button>
 </header>
 <main id="main"><section class="empty">Loading…</section></main>
 <footer class="muted" style="text-align:center;font-size:12px;padding:16px">Need help? Contact a LABS billing Admin.
@@ -1063,11 +1091,27 @@ async function pageAdmin(sec) {
   }
 }
 
+/* ---------- light / dark mode (saved per signed-in person) ---------- */
+function applyTheme(t) {
+  const dark = t === "dark";
+  if (dark) document.documentElement.dataset.theme = "dark"; else delete document.documentElement.dataset.theme;
+  try { localStorage.setItem("bl-theme", dark ? "dark" : "light"); } catch (e) {}
+  const b = $("#themebtn");
+  if (b) { b.textContent = dark ? "Light mode" : "Dark mode"; b.setAttribute("aria-pressed", dark ? "true" : "false"); }
+}
+$("#themebtn").onclick = async () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  applyTheme(next);
+  try { await api("/api/me/theme", { theme: next }); if (ME) ME.theme = next; } catch (e) {}
+};
+applyTheme(document.documentElement.dataset.theme);
+
 /* ---------- start ---------- */
 async function boot(go = true) {
   ME = { auth_mode: "local" };
   try { ME = await api("/api/me"); }
   catch (err) { $("#main").innerHTML = `<section>${errorNote(err)}</section>`; return; }
+  applyTheme(ME.theme);
   renderWho();
   if (go) route();
 }

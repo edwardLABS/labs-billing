@@ -85,6 +85,17 @@ def row(job, customer):
     return queue()[(job, customer)]["row_id"]
 
 
+class Theme(unittest.TestCase):
+    def test_dark_mode_is_saved_per_person(self):
+        self.assertEqual(call("/api/me", name="Dora")[1]["theme"], "light")
+        self.assertEqual(call("/api/me/theme", {"theme": "dark"}, name="Dora"), (200, {"theme": "dark"}))
+        self.assertEqual(call("/api/me", name="Dora")[1]["theme"], "dark")
+        self.assertEqual(call("/api/me", name="Eli")[1]["theme"], "light")
+        self.assertEqual(call("/api/me/theme", {"theme": "purple"}, name="Dora")[0], 400)
+        call("/api/me/theme", {"theme": "light"}, name="Dora")
+        self.assertEqual(call("/api/me", name="Dora")[1]["theme"], "light")
+
+
 class Splits(unittest.TestCase):
     def test_leftover_cent_goes_to_first_customer(self):
         third = 100 / 3

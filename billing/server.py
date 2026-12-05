@@ -64,7 +64,28 @@ def me(user):
         "offices": admin.offices(), "companies": [{"key": k, "name": v} for k, v in config.COMPANIES.items()],
         "scopes": joblog.scopes(), "units": prices.UNITS, "warning": warning,
         "counts": {"approval": billing.pending_approval(user), "changes": sync.open_count(user)},
+        "theme": theme(user),
     }
+
+
+# Light / dark mode, saved per signed-in person so it follows them to any computer (Ed, 2026-12-04).
+THEMES = ("light", "dark")
+
+
+def _theme_key(user):
+    return "theme:" + (user.name or "").strip().lower()
+
+
+def theme(user):
+    found = db.setting(_theme_key(user))
+    return found if found in THEMES else "light"
+
+
+def set_theme(user, value):
+    if value not in THEMES:
+        raise BLError("Pick light or dark.")
+    db.set_setting(_theme_key(user), value)
+    return {"theme": value}
 
 
 def _get(path, q, environ):
@@ -146,6 +167,8 @@ def _post(path, environ):
         raise BLError("Requests from other sites are not allowed.", status=403)
     body = _read_body(environ)
     user = auth.current_user(environ)
+    if path == "/api/me/theme":
+        return set_theme(user, body.get("theme"))
     m = re.fullmatch(r"/api/jobs/([A-Za-z0-9][A-Za-z0-9.\-]*)/(price|company)", path)   # 65656.1 (Ed, 2026-12-03)
     if m:
         if m.group(2) == "price":
