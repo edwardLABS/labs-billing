@@ -10,7 +10,7 @@ import re
 import time
 import urllib.parse
 
-from . import admin, auth, billing, config, connector, db, joblog, prices, qbo, reports, sync, timing, warm
+from . import admin, analysis, auth, billing, config, connector, db, joblog, prices, qbo, reports, sync, timing, warm
 from .auth import ACCOUNTING, ACCOUNTS, ADMIN, BLError
 
 STATIC = pathlib.Path(__file__).parent / "static"
@@ -115,6 +115,19 @@ def _get(path, q, environ):
     m = re.fullmatch(r"/api/jobs/([A-Za-z0-9][A-Za-z0-9.\-]*)/reports", path)
     if m:
         return billing.job_reports(user, m.group(1))
+    m = re.fullmatch(r"/api/jobs/([A-Za-z0-9][A-Za-z0-9.\-]*)/analysis", path)
+    if m:
+        return billing.worksheet(user, m.group(1))
+    if path == "/api/analysis/master":
+        return analysis.master(user)
+    if path == "/api/analysis/prices":
+        return analysis.price_list(user, q.get("register_id"), q.get("office"), q.get("currency"))
+    if path == "/api/analysis/prices/customers":
+        return analysis.priced_customers(user)
+    if path == "/api/analysis/packages":
+        return analysis.all_packages(user)
+    if path == "/api/analysis/items":
+        return analysis.items_setup(user)
     if path == "/api/invoices":
         return billing.history(user, q.get("office", ""), q.get("company", ""), q.get("month", ""),
                                q.get("status", ""), q.get("q", ""))
@@ -169,6 +182,27 @@ def _post(path, environ):
     user = auth.current_user(environ)
     if path == "/api/me/theme":
         return set_theme(user, body.get("theme"))
+    m = re.fullmatch(r"/api/jobs/([A-Za-z0-9][A-Za-z0-9.\-]*)/analysis", path)
+    if m:
+        return billing.save_worksheet(user, m.group(1), body)
+    if path == "/api/analysis/tests":
+        return analysis.save_test(user, body)
+    if path == "/api/analysis/methods":
+        return analysis.save_method(user, body)
+    if path == "/api/analysis/prices":
+        return analysis.save_prices(user, body)
+    m = re.fullmatch(r"/api/analysis/prices/(\d+)/(end|delete)", path)
+    if m:
+        if m.group(2) == "delete":
+            return analysis.delete_price(user, int(m.group(1)))
+        return analysis.end_price(user, int(m.group(1)), body.get("eff_to"))
+    if path == "/api/analysis/packages":
+        return analysis.save_package(user, body)
+    m = re.fullmatch(r"/api/analysis/packages/(\d+)/delete", path)
+    if m:
+        return analysis.delete_package(user, int(m.group(1)))
+    if path == "/api/analysis/items":
+        return analysis.save_item(user, body)
     m = re.fullmatch(r"/api/jobs/([A-Za-z0-9][A-Za-z0-9.\-]*)/(price|company)", path)   # 65656.1 (Ed, 2026-12-03)
     if m:
         if m.group(2) == "price":
@@ -204,6 +238,7 @@ def _post(path, environ):
             "date": lambda: billing.set_date(user, inv_id, body.get("date")),
             "number": lambda: billing.set_number(user, inv_id, body.get("number")),
             "po": lambda: billing.set_po(user, inv_id, body.get("po")),
+            "analysis-detail": lambda: billing.set_analysis_detail(user, inv_id, body.get("per_test")),
             "location": lambda: billing.set_location(user, inv_id, body.get("location_id")),
             "cost-item": lambda: billing.set_cost_item(user, inv_id, body.get("job_number"), body.get("cost_id"),
                                                        body.get("qb_item_id")),
@@ -410,6 +445,7 @@ def create_app(background=True):
     if found:
         raise SystemExit("Refusing to start:\n- " + "\n- ".join(found))
     db.init()
+    analysis.seed()
     joblog.seed_fake()
     admin.seed_fake()
     _seed_prices()

@@ -138,6 +138,85 @@ CREATE TABLE IF NOT EXISTS invoices (
     updated_at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS invoices_status ON invoices(status);
+-- Analysis worksheet (Ed, 2026-12-05). Master list: tests, their methods, each method's revisions (Admin edits).
+CREATE TABLE IF NOT EXISTS analysis_tests (
+    id {serial},
+    name TEXT NOT NULL,
+    unit TEXT,
+    fuel_types TEXT,
+    billed_as TEXT,
+    charge INTEGER NOT NULL DEFAULT 1,
+    note TEXT,
+    active INTEGER NOT NULL DEFAULT 1,
+    position INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS analysis_methods (
+    id {serial},
+    test_id BIGINT NOT NULL,
+    standard TEXT,
+    method TEXT NOT NULL,
+    procedure TEXT,
+    active INTEGER NOT NULL DEFAULT 1,
+    position INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS analysis_revisions (
+    id {serial},
+    method_id BIGINT NOT NULL,
+    revision TEXT NOT NULL,
+    is_current INTEGER NOT NULL DEFAULT 0
+);
+-- Analysis prices per test: a customer's for an office, or the office default (register_id empty), with dates.
+CREATE TABLE IF NOT EXISTS analysis_prices (
+    id {serial},
+    test_id BIGINT NOT NULL,
+    register_id BIGINT,
+    customer_name TEXT,
+    office TEXT NOT NULL,
+    currency TEXT NOT NULL,
+    rate_cents BIGINT NOT NULL,
+    eff_from TEXT NOT NULL,
+    eff_to TEXT,
+    created_by TEXT,
+    created_at BIGINT NOT NULL,
+    ended_by TEXT,
+    ended_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS analysis_prices_lookup ON analysis_prices(office, currency, register_id);
+-- Packages: saved sets of tests and quantities (no prices). register_id empty = for every customer.
+CREATE TABLE IF NOT EXISTS analysis_packages (
+    id {serial},
+    name TEXT NOT NULL,
+    register_id BIGINT,
+    customer_name TEXT,
+    active INTEGER NOT NULL DEFAULT 1,
+    updated_by TEXT,
+    updated_at BIGINT
+);
+CREATE TABLE IF NOT EXISTS analysis_package_items (
+    id {serial},
+    package_id BIGINT NOT NULL,
+    position INTEGER NOT NULL,
+    test_id BIGINT NOT NULL,
+    method_id BIGINT,
+    qty REAL NOT NULL
+);
+-- A job's worksheet: one row per test done (or a custom test for this job only). rate_cents = price typed on the
+-- worksheet (a custom test's price, or a changed price). Empty = the customer's price list.
+CREATE TABLE IF NOT EXISTS job_analysis_rows (
+    id {serial},
+    job_number TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    test_id BIGINT,
+    custom_name TEXT,
+    method_id BIGINT,
+    method_text TEXT,
+    revision TEXT,
+    qty REAL NOT NULL,
+    rate_cents BIGINT,
+    updated_by TEXT,
+    updated_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS job_analysis_rows_job ON job_analysis_rows(job_number);
 CREATE TABLE IF NOT EXISTS invoice_lines (
     id {serial},
     invoice_id BIGINT NOT NULL REFERENCES invoices(id),
@@ -389,6 +468,9 @@ def init():
              if POSTGRES else [r["name"] for r in rows("PRAGMA table_info(invoice_lines)")])
     if "service_date" not in lcols:
         _fetch("ALTER TABLE invoice_lines ADD COLUMN service_date TEXT")
+    # Analysis worksheet (Ed, 2026-12-05): the tests behind an analysis line, as built (JSON), for "View tests".
+    if "detail" not in lcols:
+        _fetch("ALTER TABLE invoice_lines ADD COLUMN detail TEXT")
     # Hold for PO (Ed, 2026-12-03): a sent invoice waiting for the customer's revised P.O.
     if "po_hold_at" not in cols:
         _fetch("ALTER TABLE invoices ADD COLUMN po_hold_at BIGINT")
@@ -400,6 +482,9 @@ def init():
         _fetch("ALTER TABLE invoices ADD COLUMN invoice_po TEXT")
     if "split_pct" not in cols:
         _fetch("ALTER TABLE invoices ADD COLUMN split_pct REAL")
+    # Analysis on the invoice: 0 = one Analysis line per job (default), 1 = one line per test (Ed, 2026-12-05).
+    if "analysis_detail" not in cols:
+        _fetch("ALTER TABLE invoices ADD COLUMN analysis_detail INTEGER NOT NULL DEFAULT 0")
     if "corr_state" not in cols:
         _fetch("ALTER TABLE invoices ADD COLUMN corr_state TEXT")
         _fetch("ALTER TABLE invoices ADD COLUMN corr_data TEXT")

@@ -309,7 +309,7 @@ async function route() {
     if (page === "invoice") await pageInvoice(sec, +arg);
     else if (page === "invoices") await pageInvoices(sec);
     else if (page === "changes") await pageChanges(sec);
-    else if (page === "prices") await pagePrices(sec);
+    else if (page === "prices") await pagePrices(sec, arg);
     else if (page === "admin") await pageAdmin(sec);
     else if (page === "reports") await pageReports(sec);
     else await pageQueue(sec);
@@ -380,7 +380,10 @@ async function pageQueue(sec, msg) {
       <th>Job date</th><th>Scope</th><th style="text-align:right">Amount</th><th>Company</th><th>Office</th><th></th></tr></thead><tbody>
       ${shown.map(r => {
         const p = r.price, priced = r.amount_cents != null;
-        const amount = priced ? cur(r.currency) + money(r.amount_cents) : `<span class="tag warn">${p && p.needs === "qty" ? "Needs qty" : "Needs price"}</span>`;
+        const amount = priced ? cur(r.currency) + money(r.amount_cents) : r.problem ? `<span class="tag warn" title="${h(r.problem)}">${/analysis/i.test(r.problem) ? "Needs analysis price" : "Needs setup"}</span>`
+          : `<span class="tag warn">${p && p.needs === "qty" ? "Needs qty" : "Needs price"}</span>`;
+        const a = r.analysis;
+        const abtn = `<button class="small ghost qan" data-r="${r.row_id}" title="Analysis worksheet">${a ? `Analysis (${a.tests}${a.amount_cents != null ? " · " + money(a.amount_cents) : ""})` : "Analysis"}</button>`;
         return `<tr data-row="${r.row_id}">
           ${acct() ? `<td><input type="checkbox" class="qt" value="${r.row_id}" ${r.invoice || !priced ? "disabled" : ""} aria-label="Tick"></td>` : ""}
           <td class="jobno">${h(r.job_number)}${reportsBtn(r.job_number, (r.reports || []).length)}</td><td>${h(r.customer_name)}${r.customer_ref ? `<div class="muted">Customer ref # / PO: ${h(r.customer_ref)}</div>` : ""}</td>
@@ -390,11 +393,14 @@ async function pageQueue(sec, msg) {
           <td>${r.invoice ? `<a href="#/invoice/${r.invoice.id}" class="tag">${h(r.invoice.ref)} · ${h(r.invoice.status)}</a>
                  ${acct() && ["draft", "submitted"].includes(r.invoice.state) ? `<button class="small ghost qp" data-r="${r.row_id}" title="Changing the price updates the draft's lines">Price</button>` : ""}`
                : `${acct() ? `<button class="small ghost qp" data-r="${r.row_id}">Price</button>` : ""}
-                  <button class="small ghost qco" data-r="${r.row_id}">Company</button>`}</td></tr>`; }).join("")}
+                  <button class="small ghost qco" data-r="${r.row_id}">Company</button>`} ${abtn}</td></tr>`; }).join("")}
       </tbody></table>` : `<div class="empty">No Ready to bill jobs here.</div>`;
     $$(".qt").forEach(c => c.onchange = sel);
     $$(".qp").forEach(b => b.onclick = () => priceEditor(rows.find(r => r.row_id === +b.dataset.r)));
     $$(".qco").forEach(b => b.onclick = () => companyEditor(rows.find(r => r.row_id === +b.dataset.r)));
+    $$(".qan").forEach(b => b.onclick = () => { const r = rows.find(x => x.row_id === +b.dataset.r);
+      analysisPanel(panelUnder(r), r.job_number, async () => { const keep = $("#qprice").parentElement; await load(false);
+        const tr = $(`#qlist tr[data-row="${r.row_id}"]`); if (tr && keep) tr.insertAdjacentElement("afterend", keep.closest("tr")); }); });
     sel();
   };
   const sel = () => {
@@ -513,6 +519,7 @@ async function pageInvoice(sec, id) {
   const inv = await api("/api/invoices/" + id);
   const c = inv.can, ed = c.edit;
   const lines = inv.lines;
+  window.INV_LINES = lines;
   const jobs = [...new Set(lines.map(l => l.job_number))];
   sec.innerHTML = `<div class="head"><h2>${h(inv.customer_name)}</h2>${statusTag(inv.po_hold_at ? "po_hold" : inv.status, inv.status_label)}
       ${inv.supplemental ? `<span class="tag">Supplemental</span>` : ""}
@@ -548,7 +555,7 @@ async function pageInvoice(sec, id) {
           + reportsBtn(l.job_number, (inv.job_reports || {})[l.job_number] || 0)
           + (l.service_date ? `<div class="muted" style="font-size:12px;font-family:inherit">${h(fmtDay(l.service_date))}</div>` : "") : ""}</td>
         <td>${le ? `<input class="ild" value="${h(l.description.replace(l.job_number + " ", ""))}" style="width:100%" aria-label="Description">`
-              : h(l.description.replace(l.job_number + " ", ""))}${inv.supplemental && ed ? ` <button class="small ghost iec" data-p="${l.position}">Edit</button>` : ""}${inv.supplemental && ed && lines.length > 1 ? ` <button class="small ghost irc" data-p="${l.position}">Remove</button>` : ""}</td>
+              : h(l.description.replace(l.job_number + " ", ""))}${l.kind === "analysis" && l.tests ? ` <button class="small ghost vtests" data-p="${l.position}">View tests (${l.tests.length})</button>` : ""}${inv.supplemental && ed ? ` <button class="small ghost iec" data-p="${l.position}">Edit</button>` : ""}${inv.supplemental && ed && lines.length > 1 ? ` <button class="small ghost irc" data-p="${l.position}">Remove</button>` : ""}</td>
         <td>${le || (ed && l.kind === "cost" && inv.items)
           ? `<select class="${le ? "ili" : ""} ${l.kind === "cost" && !l.qb_item_id ? "icost" : ""}" data-j="${h(l.job_number)}" data-c="${h(l.cost_id)}" aria-label="Product/service">${opts(inv.items.map(x => [x.id, x.name]), l.qb_item_id, "Pick a product/service")}</select>`
           : l.qb_item_name ? h(l.qb_item_name) : `<span class="tag warn">Not picked</span>`}</td>
@@ -584,6 +591,12 @@ async function pageInvoice(sec, id) {
     ${ed ? `<div class="row" style="justify-content:flex-end"><span class="muted" id="isavest"></span><button id="isaveall">Save changes</button></div>` : ""}
     ${!inv.supplemental && ed ? `<div class="row"><button class="small ghost" id="iaddj">Add jobs</button>
        <span class="muted">Ready to bill jobs for the same customer, company and office</span></div>` : ""}
+    ${!inv.parent_id && (inv.has_analysis || ed) ? `<div class="row"><span class="muted">Analysis on the invoice:</span>
+       ${ed ? `<label><input type="radio" name="iad" value="0" ${inv.analysis_detail ? "" : "checked"}> One Analysis line per job</label>
+         <label><input type="radio" name="iad" value="1" ${inv.analysis_detail ? "checked" : ""}> One line per test</label>`
+         : `<b>${inv.analysis_detail ? "one line per test" : "one Analysis line per job"}</b>`}</div>` : ""}
+    ${!inv.parent_id && ed ? `<div class="row"><span class="muted">Analysis worksheet:</span>
+       ${jobs.map(j => `<button class="small ghost iaw" data-j="${h(j)}">${h(j)}</button>`).join("")}</div><div id="iawbox"></div>` : ""}
     ${!inv.supplemental && ed && jobs.length > 1 ? `<div class="row"><span class="muted">Remove a job from this invoice:</span>
        ${jobs.map(j => `<button class="small ghost irm" data-j="${h(j)}">${h(j)}</button>`).join("")}</div>` : ""}
     ${inv.correction ? corrCard(inv) : ""}
@@ -650,6 +663,10 @@ async function pageInvoice(sec, id) {
     };
   };
   if ($("#isub")) $("#isub").onclick = async () => { if (!pending().length || await saveAll()) run("submit"); };
+  $$("input[name=iad]").forEach(r => r.onchange = () => run("analysis-detail", { per_test: r.value === "1" }));
+  $$(".iaw").forEach(b => b.onclick = () => analysisPanel($("#iawbox"), b.dataset.j, () => {
+    $("#iawbox").insertAdjacentHTML("beforeend", `<div class="row"><button class="small" id="iawre">Show the updated invoice</button></div>`);
+    $("#iawre").onclick = () => route(); }));
   if ($("#iapp")) $("#iapp").onclick = () => run("approve");
   if ($("#iback")) $("#iback").onclick = () => ask("What needs changing?", v => run("send-back", { note: v }));
   if ($("#iret")) $("#iret").onclick = () => run("retry");
@@ -913,10 +930,18 @@ async function pageChanges(sec) {
 
 /* ---------- price templates ---------- */
 const pState = { kind: "customer", register_id: "", customer_name: "", office: "", company: "" };
-async function pagePrices(sec) {
+const priceTabs = active => `<div class="row tabs">${[["", "Job prices"], ["analysis", "Analysis prices"], ["packages", "Analysis packages"], ["tests", "Test list"]]
+  .map(([k, l]) => `<a class="btn ${active === k ? "" : "ghost"}" href="#/prices${k ? "/" + k : ""}">${l}</a>`).join("")}</div>`;
+async function pagePrices(sec, arg) {
+  const sub = { analysis: ["Analysis prices", pageAnalysisPrices], packages: ["Analysis packages", pagePackages], tests: ["Analysis test list", pageTestList] }[arg];
+  if (sub) {
+    sec.innerHTML = `<div class="head"><h2>Price templates</h2></div>${priceTabs(arg)}<h3>${sub[0]}</h3>`;
+    return sub[1](sec);
+  }
   const edit = acct();
   sec.innerHTML = `<div class="head"><h2>Price templates</h2>
       <span class="muted">A scope can have several lines, one per QuickBooks product/service; together they fill in a job's billing lines, which the person pricing the job can change. Each price applies to jobs dated inside its range. A new price for the same scope and product ends the old one, so past jobs keep theirs.</span></div>
+    ${priceTabs("")}
     <div class="grid">
       <label class="f">Prices for <select id="pk">${opts([["customer", "A customer"], ["office", "Office default (customers without their own price)"]], pState.kind)}</select></label>
       <div class="f picker" id="pcw">Customer <input id="pcn" value="${h(pState.customer_name)}" placeholder="Type a customer name" autocomplete="off"><div class="results" id="pcr" hidden></div></div>
@@ -999,6 +1024,381 @@ async function pagePrices(sec) {
   };
   $("#pcn").onblur = () => setTimeout(() => { $("#pcr").hidden = true; }, 150);
   await load();
+}
+
+/* ---------- analysis worksheet (Ed, 2026-12-05) ---------- */
+let MASTER = null;
+async function master(fresh) {
+  if (!MASTER || fresh) MASTER = await api("/api/analysis/master");
+  return MASTER;
+}
+const cents = v => { const n = parseFloat(String(v ?? "").replace(/[,$\s]/g, "")); return isFinite(n) && n >= 0 ? Math.round(n * 100) : null; };
+const shareOf = (full, pct) => Math.floor((full * pct + 50) / 100);
+// A customer picker on any input: onPick({id, name}). keep(f) filters the matches.
+function customerPicker(input, box, onPick, keep = () => true) {
+  let timer;
+  input.oninput = () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const q = input.value.trim();
+      if (!q) { box.hidden = true; return; }
+      const found = (await api("/api/customers?q=" + encodeURIComponent(q)).catch(() => [])).filter(keep);
+      box.innerHTML = found.length ? found.slice(0, 30).map(f => `<div data-id="${f.id}">${h(f.name)}</div>`).join("") : `<div class="muted">No match.</div>`;
+      box.hidden = false;
+      $$("div[data-id]", box).forEach(d => d.onmousedown = e => {
+        e.preventDefault(); box.hidden = true; input.value = d.textContent; onPick({ id: +d.dataset.id, name: d.textContent });
+      });
+    }, 220);
+  };
+  input.onblur = () => setTimeout(() => { box.hidden = true; }, 150);
+}
+
+// The worksheet of one job, drawn into box. onSaved runs after a save (the queue or the draft reloads).
+async function analysisPanel(box, number, onSaved) {
+  box.innerHTML = `<div class="card"><div class="muted">Loading the analysis worksheet…</div></div>`;
+  let ws, m;
+  try { [ws, m] = await Promise.all([api(`/api/jobs/${encodeURIComponent(number)}/analysis`), master()]); }
+  catch (err) { box.innerHTML = `<div class="card">${errorNote(err)}<div class="row"><button class="ghost" id="awx">Close</button></div></div>`;
+    $("#awx", box).onclick = () => { box.innerHTML = ""; }; return; }
+  const edit = ws.can_edit;
+  const tests = m.tests, byId = Object.fromEntries(tests.map(t => [t.id, t]));
+  // One line per worksheet row; every master test without a row gets an empty (unticked) line.
+  let lines = [], custom = [];
+  const fromRow = r => ({ on: true, test_id: r.test_id, method_id: r.method_id || "", revision: r.revision || "", qty: String(r.qty ?? 1),
+                          rate: r.rate_cents == null ? "" : (r.rate_cents / 100).toFixed(2) });
+  const blank = t => { const md = t.methods.find(x => x.active) || t.methods[0];
+    return { on: false, test_id: t.id, method_id: md ? md.id : "", revision: md ? (md.current_revision || "") : "", qty: "1", rate: "" }; };
+  const reset = () => {
+    lines = []; custom = [];
+    for (const t of tests) {
+      const mine = ws.rows.filter(r => r.test_id === t.id);
+      if (mine.length) lines.push(...mine.map(fromRow));
+      else if (t.active) lines.push(blank(t));
+    }
+    custom = ws.rows.filter(r => !r.test_id).map(r => ({ name: r.custom_name || "", method: r.method_text || "", qty: String(r.qty ?? 1),
+                                                          rate: r.rate_cents == null ? "" : (r.rate_cents / 100).toFixed(2) }));
+  };
+  reset();
+  let fuel = "", onlyTicked = !edit;
+  const listed = (c, tid) => c.list[tid] ?? c.list[String(tid)];
+  const rateFor = (c, l) => { const t = byId[l.test_id]; const typed = cents(l.rate);
+    return l.rate !== "" && typed != null ? typed : t && !t.charge ? 0 : listed(c, l.test_id) ?? null; };
+  const totals = () => ws.customers.map(c => {
+    let sum = 0, missing = [];
+    for (const l of lines.filter(x => x.on)) {
+      const r = rateFor(c, l), q = parseFloat(l.qty) || 0;
+      if (r == null) { missing.push(byId[l.test_id].name); continue; }
+      sum += shareOf(Math.round(q * r), Number(c.share_pct));
+    }
+    for (const x of custom) { const r = cents(x.rate), q = parseFloat(x.qty) || 0;
+      if (r == null) { missing.push(x.name || "custom test"); continue; } sum += shareOf(Math.round(q * r), Number(c.share_pct)); }
+    return { c, sum, missing };
+  });
+  const first = ws.customers[0];
+  const methodOpts = (t, l) => opts(t.methods.filter(x => x.active || String(x.id) === String(l.method_id)).map(x => [x.id, `${x.standard || ""} ${x.method}${x.procedure ? " Proc. " + x.procedure : ""}`.trim()]), l.method_id, t.methods.length ? undefined : "No method");
+  const revOpts = (t, l) => { const md = t.methods.find(x => String(x.id) === String(l.method_id));
+    const revs = md ? md.revisions.map(r => r.revision) : [];
+    if (l.revision && !revs.includes(l.revision)) revs.push(l.revision);
+    return opts(revs.map(r => [r, r]), l.revision, "—"); };
+  const draw = () => {
+    const n = lines.filter(l => l.on).length + custom.length;
+    const shown = lines.map((l, i) => [l, i]).filter(([l]) => {
+      const t = byId[l.test_id];
+      if (onlyTicked && !l.on) return false;
+      return !fuel || l.on || !t.fuel_types.length || t.fuel_types.includes(fuel) || t.fuel_types.includes("All");
+    });
+    $(".awbody", box).innerHTML = `
+      <div class="scroll"><table><thead><tr><th></th><th>Test</th><th>Method</th><th>Revision</th><th>Qty</th>
+        <th style="text-align:right">Price${ws.customers.length > 1 ? ` (${h(first.customer_name)}'s list)` : ""}</th>
+        ${ws.customers.map(c => `<th style="text-align:right">${h(c.customer_name)} ${c.share_pct}%</th>`).join("")}<th></th></tr></thead><tbody>
+      ${shown.map(([l, i]) => { const t = byId[l.test_id], lp = listed(first, l.test_id), typed = l.rate !== "" && cents(l.rate) != null;
+        return `<tr class="${l.on ? "" : "muted"}">
+        <td><input type="checkbox" class="awon" data-i="${i}" ${l.on ? "checked" : ""} ${edit ? "" : "disabled"} aria-label="Tested"></td>
+        <td>${h(t.name)}${t.unit ? ` <span class="muted">(${h(t.unit)})</span>` : ""}${!t.charge ? ` <span class="tag off">no charge</span>` : ""}</td>
+        <td>${edit ? `<select class="awm" data-i="${i}" aria-label="Method">${methodOpts(t, l)}</select>`
+              : h((t.methods.find(x => String(x.id) === String(l.method_id)) || {}).label || "")}</td>
+        <td>${edit ? `<select class="awr" data-i="${i}" aria-label="Revision">${revOpts(t, l)}</select>` : h(l.revision)}</td>
+        <td>${edit ? `<input class="awq" data-i="${i}" value="${h(l.qty)}" size="3" inputmode="decimal" aria-label="Qty">` : h(l.qty)}</td>
+        <td style="text-align:right;white-space:nowrap">${edit && t.charge ? `<input class="awp" data-i="${i}" value="${h(l.rate)}" size="7" inputmode="decimal" style="text-align:right"
+              placeholder="${lp != null ? money(lp) : "no price"}" aria-label="Price">` : typed ? money(cents(l.rate)) : t.charge ? (lp != null ? money(lp) : `<span class="tag warn">no price</span>`) : "0.00"}
+          <div class="muted awchg" data-i="${i}" style="font-size:12px"></div></td>
+        ${ws.customers.map((c, ci) => `<td style="text-align:right" class="awamt" data-i="${i}" data-c="${ci}"></td>`).join("")}
+        <td>${edit && l.on ? `<button class="small ghost awdup" data-i="${i}" title="The same test again, for example another revision">+</button>` : ""}</td></tr>`; }).join("")}
+      ${custom.map((x, i) => `<tr><td><span class="tag">custom</span></td>
+        <td>${edit ? `<input class="acn" data-i="${i}" value="${h(x.name)}" placeholder="Test name" aria-label="Custom test">` : h(x.name)}</td>
+        <td colspan="2">${edit ? `<input class="acm" data-i="${i}" value="${h(x.method)}" placeholder="Method (optional)" aria-label="Method">` : h(x.method)}</td>
+        <td>${edit ? `<input class="acq" data-i="${i}" value="${h(x.qty)}" size="3" inputmode="decimal" aria-label="Qty">` : h(x.qty)}</td>
+        <td style="text-align:right">${edit ? `<input class="acp" data-i="${i}" value="${h(x.rate)}" size="7" inputmode="decimal" style="text-align:right" placeholder="price" aria-label="Price">` : money(cents(x.rate))}</td>
+        ${ws.customers.map((c, ci) => `<td style="text-align:right" class="acamt" data-i="${i}" data-c="${ci}"></td>`).join("")}
+        <td>${edit ? `<button class="small ghost acx" data-i="${i}">Remove</button>` : ""}</td></tr>`).join("")}
+      <tr><td></td><td colspan="5" style="text-align:right"><b>${n} test${n === 1 ? "" : "s"}</b></td>
+        ${ws.customers.map((c, ci) => `<td style="text-align:right" class="awtot" data-c="${ci}"></td>`).join("")}<td></td></tr>
+      </tbody></table></div>`;
+    const bind = (cls, key, redraw) => $$(cls, box).forEach(el => el.oninput = el.onchange = () => {
+      lines[+el.dataset.i][key] = el.type === "checkbox" ? el.checked : el.value;
+      if (key === "method_id") { const t = byId[lines[+el.dataset.i].test_id]; const md = t.methods.find(x => String(x.id) === el.value);
+        lines[+el.dataset.i].revision = md ? (md.current_revision || "") : ""; }
+      if (redraw) draw(); else refreshSums();
+    });
+    bind(".awon", "on", true); bind(".awm", "method_id", true); bind(".awr", "revision"); bind(".awq", "qty"); bind(".awp", "rate");
+    const cbind = (cls, key) => $$(cls, box).forEach(el => { el.oninput = el.onchange = () => { custom[+el.dataset.i][key] = el.value; refreshSums(); }; });
+    cbind(".acn", "name"); cbind(".acm", "method"); cbind(".acq", "qty"); cbind(".acp", "rate");
+    $$(".acx", box).forEach(b => b.onclick = () => { custom.splice(+b.dataset.i, 1); draw(); });
+    $$(".awdup", box).forEach(b => b.onclick = () => { const l = lines[+b.dataset.i]; lines.splice(+b.dataset.i + 1, 0, { ...l, rate: "" }); draw(); });
+    numbers();
+  };
+  const numbers = () => {
+    const amt = (r, q, c) => r == null ? `<span class="tag warn">no price</span>` : money(shareOf(Math.round((parseFloat(q) || 0) * r), Number(c.share_pct)));
+    $$(".awamt", box).forEach(td => { const l = lines[+td.dataset.i], c = ws.customers[+td.dataset.c]; td.innerHTML = l.on ? amt(rateFor(c, l), l.qty, c) : ""; });
+    $$(".acamt", box).forEach(td => { const x = custom[+td.dataset.i]; td.innerHTML = amt(cents(x.rate), x.qty, ws.customers[+td.dataset.c]); });
+    $$(".awchg", box).forEach(d => { const l = lines[+d.dataset.i], t = byId[l.test_id], lp = listed(first, l.test_id);
+      d.textContent = t.charge && l.rate !== "" && cents(l.rate) != null && cents(l.rate) !== lp ? `changed from ${lp != null ? money(lp) : "no price"}` : ""; });
+    totals().forEach((x, ci) => { const td = $(`.awtot[data-c="${ci}"]`, box);
+      if (td) td.innerHTML = `<b>${x.missing.length ? `<span class="tag warn">${x.missing.length} without price</span>` : cur(x.c.currency) + money(x.sum)}</b>`; });
+  };
+  const refreshSums = () => { numbers(); const st = $(".awsum", box); if (st) st.textContent = "Not saved yet"; };
+  const rows = () => [...lines.filter(l => l.on).map(l => ({ test_id: l.test_id, method_id: l.method_id || null, revision: l.revision, qty: l.qty, rate: l.rate })),
+                      ...custom.map(x => ({ custom_name: x.name, method_text: x.method, qty: x.qty, rate: x.rate }))];
+  const pkgs = ws.packages || [];
+  box.innerHTML = `<div class="card"><h3>Analysis worksheet · ${h(number)}</h3>
+    <div class="muted">${h(officeName(ws.office))} · ${h(ws.company)} · job date ${h(fmtDay(ws.job_date))}${ws.description ? " · " + h(ws.description) : ""}.
+      Tick the tests on the COA. Prices come from each customer's analysis price list for this office (else the office default) on the job date;
+      type a price to change it for this job. ${ws.customers.length > 1 ? "Each customer pays its own price times its share." : ""}
+      On the invoice this is one Analysis line on ${h((ws.item || {}).name || "the analysis product")}, unless the invoice is switched to one line per test.</div>
+    ${ws.price_item_replaced ? `<div class="note">The job's price has a ${h(ws.price_item_replaced)} line. It is left off the invoice while this worksheet has tests, so analysis isn't billed twice.</div>` : ""}
+    ${!ws.item ? `<div class="note warn">No QuickBooks product for analysis is set for this office yet. An Admin picks it on Price templates &gt; Test list.</div>` : ""}
+    ${ws.locked.length ? `<div class="note warn">This job is on invoice ${ws.locked.map(x => `<a href="#/invoice/${x.id}">${h(x.ref)}</a> (${h(x.status)})`).join(", ")}, so its tests can't change. Void it first.</div>` : ""}
+    <div class="row">${edit && pkgs.length ? `<select class="awpk" aria-label="Package">${opts(pkgs.map(p => [p.id, p.name + (p.customer_name ? ` (${p.customer_name})` : "")]), "", "Add a package…")}</select>` : ""}
+      <label class="muted"><input type="checkbox" class="awonly" ${onlyTicked ? "checked" : ""}> Ticked tests only</label>
+      <select class="awfuel" aria-label="Fuel type">${opts([["", "All fuel types"], ...m.fuel_types.map(f => [f, f])], fuel)}</select></div>
+    <div class="awbody"></div>
+    ${edit ? `<div class="row"><button class="small ghost awadd">Add a custom test (this job only)</button></div>` : ""}
+    <div class="row">${edit ? `<button class="awsave">Save worksheet</button><span class="muted awsum"></span>` : ""}<button class="ghost awclose">Close</button></div>
+    <div class="awmsg"></div></div>`;
+  draw();
+  $(".awclose", box).onclick = () => { box.innerHTML = ""; };
+  $(".awonly", box).onchange = e => { onlyTicked = e.target.checked; draw(); };
+  $(".awfuel", box).onchange = e => { fuel = e.target.value; draw(); };
+  if ($(".awpk", box)) $(".awpk", box).onchange = e => {
+    const p = pkgs.find(x => String(x.id) === e.target.value); e.target.value = "";
+    if (!p) return;
+    for (const it of p.items) {
+      const l = lines.find(x => x.test_id === it.test_id && !x.on) || lines.find(x => x.test_id === it.test_id);
+      if (!l) continue;
+      l.on = true; l.qty = String(it.qty);
+      if (it.method_id) { l.method_id = it.method_id; const md = byId[it.test_id].methods.find(x => x.id === it.method_id); l.revision = md ? md.current_revision || "" : l.revision; }
+    }
+    draw(); refreshSums();
+  };
+  if ($(".awadd", box)) $(".awadd", box).onclick = () => { custom.push({ name: "", method: "", qty: "1", rate: "" }); draw(); };
+  if ($(".awsave", box)) $(".awsave", box).onclick = async () => {
+    $(".awsave", box).disabled = true;
+    try {
+      ws = await api(`/api/jobs/${encodeURIComponent(number)}/analysis`, { rows: rows() });
+      reset(); draw();
+      $(".awsum", box).textContent = "";
+      $(".awmsg", box).innerHTML = `<div class="note ok">Saved. ${ws.customers.map(c => `${h(c.customer_name)}: ${c.missing.length
+        ? `${c.missing.length} test(s) without a price` : cur(c.currency) + money(c.total_cents)}`).join(" · ")}</div>`;
+      if (onSaved) onSaved(ws);
+    } catch (err) { $(".awmsg", box).innerHTML = errorNote(err); }
+    if ($(".awsave", box)) $(".awsave", box).disabled = false;
+  };
+  box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+// The tests behind an analysis line as it was built (read-only), for the approver and anyone later.
+function testsTable(l, currency) {
+  const t = l.tests || [];
+  return `<table class="tests"><thead><tr><th>Test</th><th>Method</th><th>Qty</th><th style="text-align:right">Price</th>
+    <th style="text-align:right">This customer (${l.share_pct}%)</th></tr></thead><tbody>${t.map(x => `<tr>
+    <td>${h(x.name)}${x.custom ? ` <span class="tag">custom</span>` : ""}${!x.charge ? ` <span class="tag off">no charge</span>` : ""}</td><td>${h(x.method || "")}</td><td>${h(x.qty)}</td>
+    <td style="text-align:right">${money(x.rate_cents)}${x.changed ? `<div class="muted" style="font-size:12px">changed from ${x.list_cents != null ? money(x.list_cents) : "no price"}</div>` : ""}</td>
+    <td style="text-align:right">${money(x.amount_cents)}</td></tr>`).join("")}</tbody></table>`;
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest(".vtests"); if (!b) return;
+  const row = b.closest("tr"), next = row.nextElementSibling;
+  if (next && next.classList.contains("vtrow")) { next.remove(); return; }
+  const l = (window.INV_LINES || []).find(x => x.position === Number(b.dataset.p)); if (!l) return;
+  row.insertAdjacentHTML("afterend", `<tr class="vtrow"><td></td><td colspan="3">${testsTable(l)}</td></tr>`);
+});
+
+/* ---------- Price templates: analysis prices, packages, test list ---------- */
+const aState = { kind: "office", register_id: "", customer_name: "", office: "", currency: "USD" };
+async function pageAnalysisPrices(sec) {
+  const edit = acct();
+  const m = await master();
+  sec.insertAdjacentHTML("beforeend", `<div class="muted">Analysis prices per test. A customer's list is per office; customers without their own price for a test get the office default.
+      Different revisions of a test cost the same. A new price starts on its date and ends the old one the day before, so past jobs keep theirs.</div>
+    <div class="grid">
+      <label class="f">Prices for <select id="xk">${opts([["office", "Office default"], ["customer", "A customer"]], aState.kind)}</select></label>
+      <div class="f picker" id="xcw">Customer <input id="xcn" value="${h(aState.customer_name)}" placeholder="Type a customer name" autocomplete="off"><div class="results" id="xcr" hidden></div></div>
+      <label class="f">Office <select id="xo">${officeOpts(aState.office || ME.user.offices[0])}</select></label>
+      <label class="f">Currency <select id="xu">${opts([["USD", "USD"], ["SGD", "SGD"]], aState.currency)}</select></label></div>
+    <div id="xwith" class="muted" style="margin-top:8px"></div><div id="xlist" style="margin-top:10px"></div>`);
+  const load = async () => {
+    Object.assign(aState, { kind: $("#xk").value, office: $("#xo").value, currency: $("#xu").value });
+    $("#xcw").hidden = aState.kind !== "customer";
+    if (aState.kind === "customer" && !aState.register_id) {
+      const withP = await api("/api/analysis/prices/customers");
+      $("#xwith").innerHTML = withP.length ? "Customers with analysis prices: " + withP.map(c => `<button class="linkish xw" data-id="${c.register_id}" data-n="${h(c.customer_name)}">${h(c.customer_name)}</button>`).join(", ") : "";
+      $$(".xw").forEach(b => b.onclick = () => { aState.register_id = +b.dataset.id; aState.customer_name = b.dataset.n; $("#xcn").value = b.dataset.n; load(); });
+      $("#xlist").innerHTML = `<div class="empty">Pick a customer.</div>`; return;
+    }
+    $("#xwith").innerHTML = "";
+    const q = { office: aState.office, currency: aState.currency, ...(aState.kind === "customer" ? { register_id: aState.register_id } : {}) };
+    const got = await api("/api/analysis/prices?" + new URLSearchParams(q));
+    const byTest = {};
+    got.prices.forEach(p => (byTest[p.test_id] = byTest[p.test_id] || []).push(p));
+    const who = aState.kind === "customer" ? `${h(aState.customer_name)}, ${h(officeName(aState.office))}` : `${h(officeName(aState.office))} office default`;
+    $("#xlist").innerHTML = `<h3>${who} · ${h(aState.currency)}</h3>
+      <div class="scroll"><table><thead><tr><th>Test</th><th>Billed as</th><th style="text-align:right">Price today</th><th>Since</th>
+        ${edit ? `<th>New price</th>` : ""}<th>Earlier and future prices</th></tr></thead><tbody>
+      ${m.tests.filter(t => t.active || byTest[t.id]).map(t => { const ps = byTest[t.id] || [], now = ps.find(p => p.current);
+        return `<tr><td>${h(t.name)}${!t.charge ? ` <span class="tag off">no charge</span>` : ""}</td><td class="muted">${h(t.billed_as || "")}</td>
+          <td style="text-align:right">${now ? money(now.rate_cents) : `<span class="muted">${aState.kind === "customer" ? "office default" : "none"}</span>`}</td>
+          <td>${now ? h(fmtDay(now.eff_from)) : ""}</td>
+          ${edit ? `<td>${t.charge ? `<input class="xnp" data-t="${t.id}" size="8" inputmode="decimal" placeholder="0.00" aria-label="New price for ${h(t.name)}">` : ""}</td>` : ""}
+          <td>${ps.filter(p => p !== now).map(p => `<div class="muted">${money(p.rate_cents)} ${h(fmtDay(p.eff_from))} to ${p.eff_to ? h(fmtDay(p.eff_to)) : "open"}</div>`).join("")}
+            ${now && edit ? `<button class="small ghost xend" data-id="${now.id}">End</button>` : ""}
+            ${can("Admin") ? ps.map(p => `<button class="small ghost xdel" data-id="${p.id}" title="${money(p.rate_cents)} from ${h(fmtDay(p.eff_from))}">Delete ${money(p.rate_cents)}</button>`).join("") : ""}</td></tr>`; }).join("")}
+      </tbody></table></div>
+      ${edit ? `<div class="row"><label class="f">New prices start on ${dateInput("xfrom", today())}</label><button id="xsave">Save new prices</button></div>` : ""}
+      <div id="xmsg"></div>`;
+    if ($("#xsave")) $("#xsave").onclick = async () => {
+      const prices = {}; $$(".xnp").forEach(i => { if (i.value.trim()) prices[i.dataset.t] = i.value.trim(); });
+      try {
+        const r = await api("/api/analysis/prices", { ...q, eff_from: isoOf($("#xfrom").value), prices });
+        await load(); flash($("#xmsg"), `${r.saved} price(s) saved.`);
+      } catch (err) { $("#xmsg").innerHTML = errorNote(err); }
+    };
+    $$(".xend").forEach(b => b.onclick = () => {
+      $("#xmsg").innerHTML = `<div class="card"><label class="f">Last day this price applies ${dateInput("xet", today())}</label>
+        <div class="row"><button id="xeok">End price</button></div><div id="xem"></div></div>`;
+      $("#xeok").onclick = async () => { try { await api(`/api/analysis/prices/${b.dataset.id}/end`, { eff_to: isoOf($("#xet").value) }); load(); } catch (err) { $("#xem").innerHTML = errorNote(err); } };
+    });
+    $$(".xdel").forEach(b => b.onclick = async () => {
+      if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Click again to delete"; return; }
+      try { await api(`/api/analysis/prices/${b.dataset.id}/delete`, {}); load(); } catch (err) { $("#xmsg").innerHTML = errorNote(err); }
+    });
+  };
+  $("#xk").onchange = load; $("#xo").onchange = load; $("#xu").onchange = load;
+  customerPicker($("#xcn"), $("#xcr"), c => { aState.register_id = c.id; aState.customer_name = c.name; load(); });
+  await load();
+}
+
+async function pagePackages(sec) {
+  const edit = acct();
+  const m = await master(), byId = Object.fromEntries(m.tests.map(t => [t.id, t]));
+  sec.insertAdjacentHTML("beforeend", `<div class="muted">A package is a set of tests and quantities, with no prices. On a job's analysis worksheet, "Add a package" ticks its tests;
+      the prices still come from that customer's list. A package for one customer shows only on that customer's jobs.</div>
+    <div id="kgl" style="margin-top:10px"></div><div id="kgf"></div>`);
+  const load = async () => {
+    const list = await api("/api/analysis/packages");
+    $("#kgl").innerHTML = list.length ? `<table><thead><tr><th>Package</th><th>For</th><th>Tests</th><th></th></tr></thead><tbody>
+      ${list.map(p => `<tr><td>${h(p.name)}</td><td>${h(p.customer_name || "Every customer")}</td>
+        <td class="muted">${p.items.map(i => h((byId[i.test_id] || {}).name || "?") + (i.qty !== 1 ? ` x ${i.qty}` : "")).join(", ")}</td>
+        <td>${edit ? `<button class="small ghost kge" data-id="${p.id}">Edit</button><button class="small ghost kgd" data-id="${p.id}">Delete</button>` : ""}</td></tr>`).join("")}
+      </tbody></table>` : `<div class="empty">No packages yet.</div>`;
+    $$(".kge").forEach(b => b.onclick = () => form(list.find(p => p.id === +b.dataset.id)));
+    $$(".kgd").forEach(b => b.onclick = async () => {
+      if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Click again to delete"; return; }
+      await api(`/api/analysis/packages/${b.dataset.id}/delete`, {}); load();
+    });
+    if (edit && !$("#kgf").innerHTML) form(null);
+  };
+  const form = p => {
+    const qty = Object.fromEntries((p ? p.items : []).map(i => [i.test_id, i.qty]));
+    let who = p && p.register_id ? { id: p.register_id, name: p.customer_name } : null;
+    $("#kgf").innerHTML = `<div class="card"><h3>${p ? "Change package" : "New package"}</h3><div class="grid">
+      <label class="f">Name <input id="kgn" value="${h(p ? p.name : "")}" placeholder="Fuel oil ISO 8217 full"></label>
+      <div class="f picker">For one customer (optional) <input id="kgc" value="${h(who ? who.name : "")}" placeholder="Every customer" autocomplete="off"><div class="results" id="kgr" hidden></div></div></div>
+      <div class="scroll" style="margin-top:8px"><table><tbody>${m.tests.filter(t => t.active).map(t => `<tr>
+        <td><input type="checkbox" class="kgt" value="${t.id}" ${qty[t.id] ? "checked" : ""} aria-label="${h(t.name)}"></td><td>${h(t.name)}</td>
+        <td class="muted">${h(t.fuel_types.join(", "))}</td><td><input class="kgq" data-t="${t.id}" value="${h(qty[t.id] || 1)}" size="3" aria-label="Qty"></td></tr>`).join("")}</tbody></table></div>
+      <div class="row"><button id="kgs">${p ? "Save package" : "Add package"}</button>${p ? `<button class="ghost" id="kgx">New package instead</button>` : ""}</div><div id="kgm"></div></div>`;
+    customerPicker($("#kgc"), $("#kgr"), c => { who = c; });
+    $("#kgc").addEventListener("input", () => { if (!$("#kgc").value.trim()) who = null; });
+    if ($("#kgx")) $("#kgx").onclick = () => form(null);
+    $("#kgs").onclick = async () => {
+      const items = $$(".kgt:checked").map(c => ({ test_id: +c.value, qty: $(`.kgq[data-t="${c.value}"]`).value }));
+      try { await api("/api/analysis/packages", { id: p ? p.id : null, name: $("#kgn").value, register_id: who ? who.id : null, items });
+        $("#kgf").innerHTML = ""; await load(); } catch (err) { $("#kgm").innerHTML = errorNote(err); }
+    };
+  };
+  await load();
+}
+
+async function pageTestList(sec) {
+  const admin = can("Admin");
+  let m = await master(true);
+  sec.insertAdjacentHTML("beforeend", `<div class="muted">The master list of analysis tests, their methods and each method's revisions. New worksheet rows start on the current revision.
+      ${admin ? "Only Admins change this list." : "Only Admins change this list. Ask an Admin to add a test or a revision."}</div>
+    <div id="tlitem"></div><div id="tl" style="margin-top:10px"></div><div id="tlf"></div>`);
+  if (admin) {
+    const setup = await api("/api/analysis/items").catch(err => ({ err }));
+    $("#tlitem").innerHTML = setup.err ? errorNote(setup.err) : `<div class="card"><h3>QuickBooks product for analysis</h3>
+      <div class="muted">Every test is billed on this product for now. Empty = billing uses the one product named "Analysis…" for the office.</div>
+      ${setup.map(c => c.error ? `<div class="note bad">${h(c.company)}: ${h(c.error)}</div>` : `<div class="row"><b>${h(c.company)}</b>
+        ${c.offices.map(o => `<label class="f">${h(o.name)} <select class="tli" data-c="${h(c.company)}" data-o="${h(o.office)}">
+          ${opts(c.items.map(i => [i.id, i.name]), o.saved || "", o.used && !o.saved ? `Auto: ${(c.items.find(i => i.id === o.used) || {}).name}` : "Not set")}</select></label>`).join("")}</div>`).join("")}
+      <div id="tlim"></div></div>`;
+    $$(".tli").forEach(s => s.onchange = async () => {
+      try { await api("/api/analysis/items", { company: s.dataset.c, office: s.dataset.o, qb_item_id: s.value }); flash($("#tlim"), "Saved."); }
+      catch (err) { $("#tlim").innerHTML = errorNote(err); }
+    });
+  }
+  const draw = () => {
+    $("#tl").innerHTML = `<div class="scroll"><table><thead><tr><th>Test</th><th>Unit</th><th>Fuel types</th><th>Billed as</th><th>Methods (current revision)</th><th></th></tr></thead><tbody>
+      ${m.tests.map(t => `<tr style="${t.active ? "" : "color:var(--muted)"}"><td>${h(t.name)}${!t.charge ? ` <span class="tag off">no charge</span>` : ""}${!t.active ? ` <span class="tag off">hidden</span>` : ""}</td>
+        <td>${h(t.unit || "")}</td><td>${h(t.fuel_types.join(", "))}</td><td>${h(t.billed_as || "")}</td>
+        <td>${t.methods.map(x => `<div>${h(x.label)}${x.revisions.length > 1 ? ` <span class="muted">(also ${h(x.revisions.filter(r => !r.current).map(r => r.revision).join(", "))})</span>` : ""}${!x.active ? ` <span class="tag off">hidden</span>` : ""}
+          ${admin ? `<button class="small ghost tlme" data-t="${t.id}" data-m="${x.id}">Edit</button>` : ""}</div>`).join("") || `<span class="muted">none yet</span>`}
+          ${admin ? `<button class="small ghost tlma" data-t="${t.id}">Add method</button>` : ""}</td>
+        <td>${admin ? `<button class="small ghost tlte" data-t="${t.id}">Edit</button>` : ""}</td></tr>`).join("")}</tbody></table></div>
+      ${admin ? `<div class="row"><button class="ghost" id="tlta">Add a test</button></div>` : ""}`;
+    $$(".tlte").forEach(b => b.onclick = () => testForm(m.tests.find(t => t.id === +b.dataset.t)));
+    $$(".tlma").forEach(b => b.onclick = () => methodForm(m.tests.find(t => t.id === +b.dataset.t), null));
+    $$(".tlme").forEach(b => { const t = m.tests.find(x => x.id === +b.dataset.t); b.onclick = () => methodForm(t, t.methods.find(x => x.id === +b.dataset.m)); });
+    if ($("#tlta")) $("#tlta").onclick = () => testForm(null);
+  };
+  const saved = r => { m = { ...m, tests: r.tests }; MASTER = m; $("#tlf").innerHTML = ""; draw(); };
+  const testForm = t => {
+    $("#tlf").innerHTML = `<div class="card"><h3>${t ? "Change test" : "New test"}</h3><div class="grid">
+      <label class="f">Name (as on the COA) <input id="tfn" value="${h(t ? t.name : "")}"></label>
+      <label class="f">Unit <input id="tfu" value="${h(t ? t.unit || "" : "")}"></label>
+      <label class="f">Fuel types (comma between) <input id="tff" value="${h(t ? t.fuel_types.join(", ") : "")}" placeholder="Diesel, Fuel oil"></label>
+      <label class="f">Billed as (price sheet line) <input id="tfb" value="${h(t ? t.billed_as || "" : "")}"></label>
+      <label class="f">Note <input id="tfo" value="${h(t ? t.note || "" : "")}"></label></div>
+      <div class="row"><label><input type="checkbox" id="tfc" ${!t || t.charge ? "checked" : ""}> Charged (untick for calculated or included tests)</label>
+        <label><input type="checkbox" id="tfa" ${!t || t.active ? "checked" : ""}> Shown on worksheets</label></div>
+      <div class="row"><button id="tfs">Save test</button><button class="ghost" id="tfx">Close</button></div><div id="tfm"></div></div>`;
+    $("#tfx").onclick = () => { $("#tlf").innerHTML = ""; };
+    $("#tfs").onclick = async () => {
+      try { saved(await api("/api/analysis/tests", { id: t ? t.id : null, name: $("#tfn").value, unit: $("#tfu").value, fuel_types: $("#tff").value,
+        billed_as: $("#tfb").value, note: $("#tfo").value, charge: $("#tfc").checked, active: $("#tfa").checked })); }
+      catch (err) { $("#tfm").innerHTML = errorNote(err); }
+    };
+    $("#tlf").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+  const methodForm = (t, x) => {
+    $("#tlf").innerHTML = `<div class="card"><h3>${x ? "Change method" : "New method"} for ${h(t.name)}</h3><div class="grid">
+      <label class="f">Standard <input id="mfs" value="${h(x ? x.standard || "" : "")}" placeholder="ASTM, ISO, IP"></label>
+      <label class="f">Method <input id="mfm" value="${h(x ? x.method : "")}" placeholder="D4052"></label>
+      <label class="f">Procedure (optional) <input id="mfp" value="${h(x ? x.procedure || "" : "")}" placeholder="A or B"></label>
+      <label class="f">Revisions (comma between) <input id="mfr" value="${h(x ? x.revisions.map(r => r.revision).join(", ") : "")}" placeholder="22, 26"></label>
+      <label class="f">Current revision <input id="mfc" value="${h(x ? x.current_revision || "" : "")}" placeholder="26"></label></div>
+      <div class="row"><label><input type="checkbox" id="mfa" ${!x || x.active ? "checked" : ""}> Shown on worksheets</label></div>
+      <div class="row"><button id="mfok">Save method</button><button class="ghost" id="mfx">Close</button></div><div id="mfmsg"></div></div>`;
+    $("#mfx").onclick = () => { $("#tlf").innerHTML = ""; };
+    $("#mfok").onclick = async () => {
+      try { saved(await api("/api/analysis/methods", { id: x ? x.id : null, test_id: t.id, standard: $("#mfs").value, method: $("#mfm").value,
+        procedure: $("#mfp").value, revisions: $("#mfr").value, current: $("#mfc").value, active: $("#mfa").checked })); }
+      catch (err) { $("#mfmsg").innerHTML = errorNote(err); }
+    };
+    $("#tlf").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+  draw();
 }
 
 /* ---------- admin ---------- */

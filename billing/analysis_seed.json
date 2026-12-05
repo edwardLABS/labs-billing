@@ -1,0 +1,691 @@
+[
+ {
+  "name": "API Gravity @ 60°F",
+  "unit": "°API",
+  "fuel_types": [
+   "Diesel",
+   "Fuel oil"
+  ],
+  "billed_as": "Density (included)",
+  "charge": false,
+  "methods": [
+   {
+    "standard": "ASTM",
+    "method": "D4052",
+    "procedure": "",
+    "revisions": [
+     "22"
+    ],
+    "current": "22"
+   }
+  ]
+ },
+ {
+  "name": "Density @ 15°C",
+  "unit": "g/ml (also kg/m3)",
+  "fuel_types": [
+   "All"
+  ],
+  "billed_as": "Density",
+  "charge": true,
+  "methods": [
+   {
+    "standard": "ASTM",
+    "method": "D4052",
+    "procedure": "",
+    "revisions": [
+     "22"
+    ],
+    "current": "22"
+   },
+   {
+    "standard": "ISO",
+    "method": "12185",
+    "procedure": "",
+    "revisions": [
+     "2024"
+    ],
+    "current": "2024"
+   }
+  ]
+ },
+ {
+  "name": "Viscosity @ 50°C",
+  "unit": "cSt",
+  "fuel_types": [
+   "Fuel oil"
+  ],
+  "billed_as": "Vis",
+  "charge": true,
+  "methods": [
+   {
+    "standard": "ASTM",
+    "method": "D445",
+    "procedure": "",
+    "revisions": [
+     "26"
+    ],
+    "current": "26"
+   },
+   {
+    "standard": "ISO",
+    "method": "3104",
+    "procedure": "",
+    "revisions": [
+     "2023"
+    ],
+    "current": "2023"
+   }
+  ]
+ },
+ {
+  "name": "Viscosity @ 40°C",
+  "unit": "cSt",
+  "fuel_types": [
+   "Diesel"
+  ],
+  "billed_as": "Vis",
+  "charge": true,
+  "methods": [
+   {
+    "standard": "ASTM",
+    "method": "D445",
+    "procedure": "",
+    "revisions": [
+     "26"
+    ],
+    "current": "26"
+   }
+  ]
+ },
+ {
+  "name": "CCAI",
+  "unit": "",
+  "fuel_types": [
+   "Fuel oil"
+  ],
+  "billed_as": "CCAI",
+  "charge": true,
+  "methods": [
+   {
+    "standard": "ISO",
+    "method": "8217",
+    "procedure": "Calc",
+    "revisions": [
+     "2024"
+    ],
+    "current": "2024"
+   }
+  ]
+ },
+ {
+  "name": "Sulfur",
+  "unit": "wt%",
+  "fuel_types": [
+   "All"
+  ],
+  "billed_as": "Sulfur",
+  "charge": true,
+  "methods": [
+   {
+    "standard": "ASTM",
+    "method": "D4294",
+    "procedure": "",
+    "revisions": [
+     "24"
+    ],
+    "current": "24"
+   },
+   {
+    "standard": "ISO",
+    "method": "8754",
+    "procedure": "",
+    "revisions": [
+     "2025"
+    ],
+    "current": "2025"
+   }
+  ]
+ },
+ {
+  "name": "Water by Distillation",
+  "unit": "vol %",
+  "fuel_types": [
+   "All"
+  ],
+  "billed_as": "Water",
+  "charge": true,
+  "methods": [
+   {
+    "standard": "ASTM",
+    "method": "D95",
+    "procedure": "",
+    "revisions": [
+     "23e1"
+    ],
+    "current": "23e1"
+   },
+   {
+    "standard": "ISO",
+    "method": "3733",
+    "procedure": "",
+    "revisions": [
+     "1999"
+    ],
+    "current": "1999"
+   }
+  ]
+ },
+ {
+  "name": "Flash Point, PMCC",
+  "unit": "°C / °F",
+  "fuel_types": [
+   "All"
+  ],
+  "billed_as": "Flash",
+  "charge": true,
+  "methods": [
+   {
+    "standard": "ASTM",
+    "method": "D93",
+    "procedure": "A",
+    "revisions": [
+     "26"
+    ],
+    "current": "26"
+   },
+   {
+    "standard": "ASTM",
+    "method": "D93",
+    "procedure": "B",
+    "revisions": [
+     "26"
+    ],
+    "current": "26"
+   },
+   {
+    "standard": "ISO",
+    "method": "2719",
+    "procedure": "",
+    "revisions": [
+     "2016/Amd 1:2021"
+    ],
+    "current": "2016/Amd 1:2021"
+   }
+  ]
+ },
+ {
+  "name": "Pour Point",
+  "unit": "°C / °F",
+  "fuel_types": [
+   "Diesel",
+   "Fuel oil"
+  ],
+  "billed_as": "Pour",
+  "charge": true,
+  "methods": [
+   {
+    "standard": "ASTM",
+    "method": "D97",
+    "procedure": "",
+    "revisions": [
+     "17b(2022)"
+    ],
+    "current": "17b(2022)"
+   },
+   {
+    "standard": "ISO",
+    "method": "3016",
+    "procedure": "",
+    "revisions": [
+     "2019"
+    ],
+    "current": "2019"
+   }
+  ]
+ },
+ {
+  "name": "Carbon Residue, Micro",
+  "unit": "wt%",
+  "fuel_types": [
+   "Fuel oil"
+  ],
+  "billed_as": "MCR",
+  "charge": true,
+  "methods": [
+   {
+    "standard": "ASTM",
+    "method": "D4530",
+    "procedure": "",
+    "revisions": [
+     "25"
+    ],
+    "current": "25"
+   },
+   {
+    "standard": "ISO",
+    "method": "10370",
+    "procedure": "",
+    "revisions": [
+     "2014"
+    ],
+    "current": "2014"
+   }
+  ]
+ },
+ {
+  "name": "Carbon Residue, Micro, on 10% residue",
+  "unit": "wt%",
+  "fuel_types": [
+   "Diesel"
+  ],
+  "billed_as": "MCR, 10 %",
+  "charge": true,
+  "methods": [
+   {
+    "standard": "ASTM",
+    "method": "D4530",
+    "procedure": "",
+    "revisions": [
+     "25"
+    ],
+    "current": "25"
+   }
+  ]
+ },
+ {
+  "name": "Ash",
+  "unit": "wt%",
+  "fuel_types": [
+   "Fuel oil"
+  ],
+  "billed_as": "Ash",
+  "charge": true,
+  "methods": [
+   {
+    "standard": "ASTM",
+    "method": "D482",
+    "procedure": "",
+    "revisions": [
+     "25"
+    ],
+    "current": "25"
+   },
+   {
+    "standard": "ISO",
+    "method": "6245",
+    "procedure": "",
+    "revisions": [
+     "2001"
+    ],
+    "current": "2001"
+   }
+  ]
+ },
+ {
+  "name": "Total Sediment Potential",
+  "unit": "wt%",
+  "fuel_types": [
+   "Fuel oil"
+  ],
+  "billed_as": "TSP",
+  "charge": true,
+  "methods": [
+   {
+    "standard": "ASTM",
+    "method": "D4870",
+    "procedure": "A",
+    "revisions": [
+     "22"
+    ],
+    "current": "22"
+   },
+   {
+    "standard": "ISO",
+    "method": "10307-2",
+    "procedure": "A",
+    "revisions": [
+     "2009"
+    ],
+    "current": "2009"
+   }
+  ]
+ },
+ {
+  "name": "Total Sediment Accelerated",
+  "unit": "wt%",
+  "fuel_types": [
+   "Fuel oil"
+  ],
+  "billed_as": "TSP",
+  "charge": true,
+  "methods": [
+   {
+    "standard": "ASTM",
+    "method": "D4870",
+    "procedure": "B",
+    "revisions": [
+     "22"
+    ],
+    "current": "22"
+   }
+  ]
+ },
+ {
+  "name": "TAN (Acid Number)",
+  "unit": "mgKOH/g",
+  "fuel_types": [
+   "Fuel oil",
+   "Diesel"
+  ],
+  "billed_as": "TAN",
+  "charge": true,
+  "methods": [
+   {
+    "standard": "ASTM",
+    "method": "D664",
+    "procedure": "",
+    "revisions": [
+     "24"
+    ],
+    "current": "24"
+   }
+  ]
+ },
+ {
+  "name": "SAN",
+  "unit": "mgKOH/g",
+  "fuel_types": [
+   "Fuel oil"
+  ],
+  "billed_as": "SAN",
+  "charge": true,
+  "methods": [
+   {
+    "standard": "ASTM",
+    "method": "D664",
+    "procedure": "",
+    "revisions": [
+     "24"
+    ],
+    "current": "24"
+   }
+  ]
+ },
+ {
+  "name": "Cleanliness, Spot Test",
+  "unit": "rating",
+  "fuel_types": [
+   "Fuel oil"
+  ],
+  "billed_as": "Stability",
+  "charge": true,
+  "methods": [
+   {
+    "standard": "ASTM",
+    "method": "D4740",
+    "procedure": "",
+    "revisions": [
+     "24"
+    ],
+    "current": "24"
+   }
+  ]
+ },
+ {
+  "name": "Metals (Al, Si, V, Na, Zn, Fe, Ni, P, Ca)",
+  "unit": "ppm",
+  "fuel_types": [
+   "Fuel oil"
+  ],
+  "billed_as": "Metals",
+  "charge": true,
+  "methods": [
+   {
+    "standard": "IP",
+    "method": "501",
+    "procedure": "",
+    "revisions": [
+     "2005"
+    ],
+    "current": "2005"
+   }
+  ]
+ },
+ {
+  "name": "Aluminum + Silicon",
+  "unit": "ppm",
+  "fuel_types": [
+   "Fuel oil"
+  ],
+  "billed_as": "(no charge)",
+  "charge": false,
+  "methods": [
+   {
+    "standard": "",
+    "method": "Calc",
+    "procedure": "",
+    "revisions": [],
+    "current": ""
+   }
+  ]
+ },
+ {
+  "name": "Free from Used Lubricating Oil (ULO)",
+  "unit": "Yes/No",
+  "fuel_types": [
+   "Fuel oil"
+  ],
+  "billed_as": "(no charge)",
+  "charge": false,
+  "methods": [
+   {
+    "standard": "",
+    "method": "Calc",
+    "procedure": "",
+    "revisions": [],
+    "current": ""
+   }
+  ]
+ },
+ {
+  "name": "Gross Specific Energy",
+  "unit": "MJ/kg",
+  "fuel_types": [
+   "Fuel oil"
+  ],
+  "billed_as": "",
+  "charge": true,
+  "methods": []
+ },
+ {
+  "name": "Net Specific Energy",
+  "unit": "MJ/kg",
+  "fuel_types": [
+   "Fuel oil"
+  ],
+  "billed_as": "",
+  "charge": true,
+  "methods": []
+ },
+ {
+  "name": "Reid Vapor Pressure",
+  "unit": "psi",
+  "fuel_types": [
+   "Diesel",
+   "Fuel oil"
+  ],
+  "billed_as": "",
+  "charge": true,
+  "methods": [
+   {
+    "standard": "ASTM",
+    "method": "D323",
+    "procedure": "",
+    "revisions": [
+     "82",
+     "26"
+    ],
+    "current": "26"
+   }
+  ]
+ },
+ {
+  "name": "True Vapor Pressure, est",
+  "unit": "psi",
+  "fuel_types": [
+   "Diesel",
+   "Fuel oil"
+  ],
+  "billed_as": "",
+  "charge": true,
+  "methods": [
+   {
+    "standard": "EPA",
+    "method": "AP-42",
+    "procedure": "",
+    "revisions": [],
+    "current": ""
+   }
+  ]
+ },
+ {
+  "name": "Appearance",
+  "unit": "",
+  "fuel_types": [
+   "Diesel"
+  ],
+  "billed_as": "Appearance",
+  "charge": true,
+  "methods": []
+ },
+ {
+  "name": "Lubricity at 60°C, corrected wear scar diameter",
+  "unit": "µm",
+  "fuel_types": [
+   "Diesel"
+  ],
+  "billed_as": "Lubricity",
+  "charge": true,
+  "methods": [
+   {
+    "standard": "ASTM",
+    "method": "D6079",
+    "procedure": "",
+    "revisions": [
+     "26"
+    ],
+    "current": "26"
+   },
+   {
+    "standard": "ISO",
+    "method": "12156-1",
+    "procedure": "",
+    "revisions": [
+     "2023"
+    ],
+    "current": "2023"
+   }
+  ]
+ },
+ {
+  "name": "Cetane Index",
+  "unit": "",
+  "fuel_types": [
+   "Diesel"
+  ],
+  "billed_as": "Cetane",
+  "charge": true,
+  "methods": [
+   {
+    "standard": "ASTM",
+    "method": "D976",
+    "procedure": "",
+    "revisions": [
+     "21e1"
+    ],
+    "current": "21e1"
+   }
+  ]
+ },
+ {
+  "name": "Cetane Index, Four Variable",
+  "unit": "",
+  "fuel_types": [
+   "Diesel"
+  ],
+  "billed_as": "Cetane Four Variable",
+  "charge": true,
+  "methods": [
+   {
+    "standard": "ISO",
+    "method": "4264",
+    "procedure": "",
+    "revisions": [
+     "2018"
+    ],
+    "current": "2018"
+   }
+  ]
+ },
+ {
+  "name": "Color",
+  "unit": "",
+  "fuel_types": [
+   "Diesel"
+  ],
+  "billed_as": "Color",
+  "charge": true,
+  "methods": []
+ },
+ {
+  "name": "Compatibility",
+  "unit": "",
+  "fuel_types": [
+   "Fuel oil"
+  ],
+  "billed_as": "Compatablity",
+  "charge": true,
+  "methods": []
+ },
+ {
+  "name": "H2S, Vapor phase",
+  "unit": "ppm",
+  "fuel_types": [
+   "Fuel oil"
+  ],
+  "billed_as": "H2S, Vapor",
+  "charge": true,
+  "methods": [
+   {
+    "standard": "ASTM",
+    "method": "D5705",
+    "procedure": "",
+    "revisions": [
+     "26"
+    ],
+    "current": "26"
+   }
+  ]
+ },
+ {
+  "name": "Oxidation Stability",
+  "unit": "g/m3",
+  "fuel_types": [
+   "Diesel"
+  ],
+  "billed_as": "Oxidation Stab",
+  "charge": true,
+  "methods": [
+   {
+    "standard": "ISO",
+    "method": "12205",
+    "procedure": "",
+    "revisions": [
+     "1995"
+    ],
+    "current": "1995"
+   }
+  ]
+ }
+]

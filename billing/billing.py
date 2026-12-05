@@ -18,7 +18,7 @@ import re
 import threading
 import time
 
-from . import config, connector, db, joblog, prices, qbo
+from . import analysis, config, connector, db, joblog, prices, qbo
 from .auth import ACCOUNTING, ACCOUNTING_MANAGER, ACCOUNTS, ADMIN, MANAGER, BLError
 
 OPEN = ("draft", "submitted", "approved", "sending", "send_failed", "confirmed", "mismatch")
@@ -104,7 +104,8 @@ def _prefetched(numbers):
                                                    ("cost_pick:%", "cost_edit:%"))}
     _pf.on = {"saved": saved, "lines": lines, "rsaved": rsaved, "rlines": rlines, "picks": picks}
     try:
-        yield
+        with analysis.prefetched(numbers):
+            yield
     finally:
         _pf.on = None
 
@@ -200,6 +201,9 @@ def job_price(job, row_id=None):
     cur = row_currency(job, rid)
     template = prices.lookup_all(first, job["office"], job["company"], job["scope_id"], job.get("job_date"), cur)
     if not template:
+        if analysis.job_rows(job["job_number"]):   # priced by its analysis worksheet alone
+            return {"lines": [], "total_cents": 0, "source": "analysis", "reason": None, "set_by": None, "needs": None,
+                    "currency": cur, "own": True}
         return None
     lines = [_price_line(t["qb_item_id"], t["qb_item_name"], t["qb_item_name"], 1 if t["unit"] == "per job" else None,
                          t["rate_cents"], t["unit"], t["id"]) for t in template]
@@ -312,13 +316,25 @@ def share_of(full, pct):
     return int((full * pct + 50) // 100) if full >= 0 else -int((-full * pct + 50) // 100)
 
 
-def lines_for_row(job, price, row_id):
-    """The invoice lines for one customer's share of a job: each billing line of the job, then its costs."""
+def service_price_lines(job, price):
+    """The job's billing lines that go on the invoice. When the job has an analysis worksheet, a price line on the
+    office's analysis product is left out: the worksheet bills the analysis (Ed, 2026-12-05), never twice."""
+    lines = list(price["lines"])
+    if lines and analysis.job_rows(job["job_number"]):
+        item = analysis.item_for(job["company"], job["office"])
+        if item:
+            lines = [l for l in lines if str(l["qb_item_id"]) != str(item["id"])]
+    return lines
+
+
+def lines_for_row(job, price, row_id, per_test=False):
+    """The invoice lines for one customer's share of a job: each billing line of the job, its analysis worksheet,
+    then its costs. per_test: the worksheet as one line per test instead of one Analysis line."""
     shares = [(c["row_id"], float(c["share_pct"] or 0)) for c in job["customers"]]
     pct = dict(shares)[row_id]
     lines = []
     cur = price.get("currency")
-    for pl in price["lines"]:
+    for pl in service_price_lines(job, price):
         full = pl["amount_cents"]
         lpct = pct if pl.get("share_pct") is None else float(pl["share_pct"])   # a share typed for this line wins
         if pl.get("share_cents") is not None:
@@ -333,6 +349,7 @@ def lines_for_row(job, price, row_id):
                       "description": service_description(job, pl["description"]),
                       "qb_item_id": pl["qb_item_id"], "qb_item_name": pl["qb_item_name"],
                       "full_cents": full, "share_pct": lpct if price.get("own", True) else pct, "amount_cents": amount})
+    lines.extend(analysis.invoice_lines(job, _customer(job, row_id), cur or row_currency(job, row_id), per_test))
     for cost in job.get("costs") or []:
         if not cost.get("amount_cents"):
             continue
@@ -398,9 +415,13 @@ def _queue_rows(jobs, taken):
                 continue   # already invoiced (another customer on the job may still be waiting)
             c = _with_ref(c, refs)
             price = job_price(job, c["row_id"])
-            amount = None
+            amount, problem = None, None
+            billed_in = connector.currency(c["register_id"], job["company"])
             if price and price.get("total_cents") is not None:
-                amount = sum(l["amount_cents"] for l in lines_for_row(job, price, c["row_id"]))
+                try:
+                    amount = sum(l["amount_cents"] for l in lines_for_row(job, price, c["row_id"]))
+                except BLError as err:   # an analysis test with no price, or no analysis product
+                    problem = err.message
             inv = taken.get(c["row_id"])
             out.append({
                 "row_id": c["row_id"], "job_number": job["job_number"], "office": job["office"], "company": job["company"],
@@ -412,7 +433,8 @@ def _queue_rows(jobs, taken):
                 "location": _job_location(job) or None,
                 "price": price, "invoice": {"id": inv["id"], "ref": inv["ref"], "status": LABELS[inv["status"]], "state": inv["status"]} if inv else None,
                 "customers": len(job["customers"]),
-                "currency": connector.currency(c["register_id"], job["company"]),
+                "currency": billed_in, "problem": problem,
+                "analysis": analysis.summary(job, c, billed_in),
                 "reports": [{"name": r.get("name"), "type": r.get("type")} for r in job.get("reports") or []],
             })
     return out
@@ -475,12 +497,12 @@ def _collect(row_ids, force=True):
     return picked
 
 
-def _lines(picked):
+def _lines(picked, per_test=False):
     with _prefetched([j["job_number"] for j, _ in picked]):
-        return _lines_now(picked)
+        return _lines_now(picked, per_test)
 
 
-def _lines_now(picked):
+def _lines_now(picked, per_test=False):
     lines = []
     for job, c in sorted(picked, key=lambda p: (p[0].get("job_date") or "", p[0]["job_number"])):
         price = job_price(job, c["row_id"])
@@ -493,7 +515,7 @@ def _lines_now(picked):
                           f"{billed_in}. Price it again for {c['customer_name']}.", code="currency")
         # Ed, 2026-12-02: each line carries its job's date (QuickBooks line Service Date), so a batched invoice
         # still shows when each job was done.
-        lines.extend(dict(l, service_date=job.get("job_date")) for l in lines_for_row(job, price, c["row_id"]))
+        lines.extend(dict(l, service_date=job.get("job_date")) for l in lines_for_row(job, price, c["row_id"], per_test))
     return lines
 
 
@@ -629,10 +651,11 @@ def build(user, row_ids):
 def _save_lines(inv_id, lines):
     db.run("DELETE FROM invoice_lines WHERE invoice_id=?", (inv_id,))
     db.insert_many("invoice_lines", ("invoice_id", "position", "job_number", "row_id", "kind", "cost_id", "description",
-                                     "qb_item_id", "qb_item_name", "full_cents", "share_pct", "amount_cents", "service_date"),
+                                     "qb_item_id", "qb_item_name", "full_cents", "share_pct", "amount_cents", "service_date",
+                                     "detail"),
                    [(inv_id, pos, l["job_number"], l["row_id"], l["kind"], l["cost_id"], l["description"],
                      l["qb_item_id"], l["qb_item_name"], l["full_cents"], l["share_pct"], l["amount_cents"],
-                     l.get("service_date"))
+                     l.get("service_date"), l.get("detail"))
                     for pos, l in enumerate(lines)])
 
 
@@ -645,7 +668,7 @@ def _fresh_lines(inv, force=True):
     if inv.get("parent_id"):
         return _stored_lines(inv["id"])   # supplemental charges are typed in billing, not taken from the job log
     rows = sorted({l["row_id"] for l in _stored_lines(inv["id"])})
-    return _lines(_collect(rows, force))
+    return _lines(_collect(rows, force), bool(inv.get("analysis_detail")))
 
 
 def _sync_dates(inv_id, stored, fresh):
@@ -656,7 +679,8 @@ def _sync_dates(inv_id, stored, fresh):
 
 
 def _same(stored, fresh):
-    key = lambda l: (l["job_number"], l["row_id"], l["kind"], l["cost_id"], l["description"], l["qb_item_id"], l["amount_cents"])
+    key = lambda l: (l["job_number"], l["row_id"], l["kind"], l["cost_id"], l["description"], l["qb_item_id"], l["amount_cents"],
+                     l.get("detail") if l["kind"] == "analysis" else None)
     return [key(l) for l in stored] == [key(l) for l in fresh]
 
 
@@ -781,9 +805,11 @@ def edit_line(user, inv_id, position, body):
             idx = sum(1 for l in lines if l["row_id"] == line["row_id"] and l["kind"] == "service"
                       and l["position"] < line["position"])
             price = job_price(job, line["row_id"])
-            if not price or idx >= len(price["lines"]):
+            used = service_price_lines(job, price) if price else []
+            if not price or idx >= len(used):
                 raise BLError("The job's price changed. Refresh the page.", code="stale")
-            pl = price["lines"][idx]
+            pl = used[idx]
+            idx = next(i for i, x in enumerate(price["lines"]) if x is pl)
             pct = float(_customer(job, line["row_id"])["share_pct"] or 0)
             if pl.get("share_pct") is not None:
                 pct = float(pl["share_pct"])
@@ -922,6 +948,9 @@ def detail(user, inv_id):
         disc = discount_cents(corr, sub)
         inv["correction"] = {**corr, "state": inv["corr_state"], "subtotal_cents": sub, "discount_cents": disc,
                              "total_cents": sub - disc}
+    inv["has_analysis"] = any(l["kind"] == "analysis" for l in inv["lines"])
+    for l in inv["lines"]:
+        l["tests"] = json.loads(l["detail"]) if l.get("detail") else None
     inv["job_reports"] = {}
     for n in sorted({l["job_number"] for l in inv["lines"] if l.get("job_number")}):
         try:
@@ -1131,7 +1160,7 @@ def add_jobs(user, inv_id, row_ids):
     head = _header(picked)
     if (head["register_id"], head["company"], head["office"]) != (inv["register_id"], inv["company"], inv["office"]):
         raise BLError("Only jobs for the same customer, QuickBooks company and office can go on this invoice.")
-    lines = _lines(picked)
+    lines = _lines(picked, bool(inv.get("analysis_detail")))
     added = sorted({j["job_number"] for j, c in picked if c["row_id"] in new})
     with db.transaction():
         _save_lines(inv["id"], lines)
@@ -1151,7 +1180,7 @@ def remove_job(user, inv_id, job_number):
     if not rows:
         raise BLError("That is the only job on this invoice. Cancel the draft instead.")
     picked = _collect(rows)
-    lines = _lines(picked)
+    lines = _lines(picked, bool(inv.get("analysis_detail")))
     head = _header(picked)
     with db.transaction():
         _save_lines(inv["id"], lines)
@@ -1289,6 +1318,82 @@ def _apply_po(inv_id):
     else:
         ref = inv.get("customer_ref") or None
     db.run("UPDATE invoices SET customer_ref=?, memo=? WHERE id=?", (ref, _memo_with_ref(inv.get("memo"), ref), inv_id))
+
+
+def set_analysis_detail(user, inv_id, per_test):
+    """Analysis on the invoice (Ed, 2026-12-05): one Analysis line per job (default) or one line per test."""
+    inv = _act(user, inv_id, "edit")
+    if inv.get("parent_id"):
+        raise BLError("This invoice has no analysis worksheet lines.")
+    value = 1 if per_test in (True, 1, "1", "true", "test") else 0
+    if value == (inv.get("analysis_detail") or 0):
+        return detail(user, inv["id"])
+    db.run("UPDATE invoices SET analysis_detail=?, updated_at=? WHERE id=?", (value, int(time.time()), inv["id"]))
+    _rebuild(inv["id"], user.name, "Analysis shown " + ("one line per test" if value else "as one Analysis line"),
+             edit=True, force=False)
+    return detail(user, inv["id"])
+
+
+def _worksheet_job(user, number):
+    job = joblog.job(number) or joblog.job(number, force=True)
+    if not job:
+        raise BLError("That job is not Ready to bill in the job log, so its worksheet can't be opened here. "
+                      "An invoice shows its tests under View tests.", status=404)
+    user.require_office(job["office"])
+    return job
+
+
+def worksheet(user, number):
+    """A job's analysis worksheet: its tests, and each customer's price for them (own list x share)."""
+    user.require(MANAGER, *ACCOUNTS)
+    job = _worksheet_job(user, number)
+    rows = analysis.job_rows(number)
+    locked = _rows_in_open_invoice([c["row_id"] for c in job["customers"]], statuses=LOCKED)
+    customers = []
+    for c in job["customers"]:
+        cur = row_currency(job, c["row_id"])
+        tests, missing = analysis.priced(job, c, cur)
+        customers.append({"row_id": c["row_id"], "register_id": c["register_id"], "customer_name": c["customer_name"],
+                          "share_pct": c["share_pct"], "currency": cur, "tests": tests, "missing": missing,
+                          "total_cents": None if missing else sum(t["amount_cents"] for t in tests),
+                          "list": analysis.price_map(c["register_id"], job["office"], cur,
+                                                     job.get("job_date") or datetime.date.today().isoformat())})
+    item = analysis.item_for(job["company"], job["office"])
+    price_item = None
+    if rows and item:
+        for c in job["customers"]:
+            p = job_price(job, c["row_id"])
+            if p and any(str(l["qb_item_id"]) == str(item["id"]) for l in p["lines"]):
+                price_item = item["name"]
+    return {"job_number": number, "office": job["office"], "company": job["company"], "job_date": job.get("job_date"),
+            "description": job.get("description"), "scope": job.get("scope"),
+            "rows": [{k: r[k] for k in ("id", "test_id", "custom_name", "method_id", "method_text", "revision", "qty",
+                                        "rate_cents", "updated_by", "updated_at")} for r in rows],
+            "customers": customers, "item": item, "price_item_replaced": price_item,
+            "locked": [{"id": t["id"], "ref": t["ref"], "status": LABELS[t["status"]]} for t in locked],
+            "can_edit": user.has(ACCOUNTING, ADMIN) and not locked,
+            "packages": analysis.packages(user, job["customers"][0]["register_id"] if len(job["customers"]) == 1 else None)}
+
+
+def save_worksheet(user, number, body):
+    """Accounting saves a job's worksheet; drafts with the job are rebuilt (like a changed job price)."""
+    user.require(ACCOUNTING, ADMIN)
+    job = _worksheet_job(user, number)
+    if _rows_in_open_invoice([c["row_id"] for c in job["customers"]], statuses=LOCKED):
+        raise BLError("This job is already on an approved or sent invoice. Void it first to change its tests.")
+    with db.transaction():
+        analysis.save_rows(number, body.get("rows") or [], user.name)
+        n = len(analysis.job_rows(number))
+        for c in job["customers"]:
+            for inv in _invoices_with_row(c["row_id"], EDITABLE):
+                db.log(inv["id"], "Analysis worksheet changed", user.name, {"job": number, "tests": n, "edit": True})
+    done = set()
+    for c in job["customers"]:
+        for inv in _invoices_with_row(c["row_id"], EDITABLE):
+            if inv["id"] not in done:
+                done.add(inv["id"])
+                _rebuild(inv["id"], user.name, f"Analysis of {number} changed", force=False)
+    return worksheet(user, number)
 
 
 def set_po(user, inv_id, text):
@@ -2031,8 +2136,9 @@ def start_correction(user, inv_id):
     in QuickBooks until an Accounting Manager or Admin approves it (Ed, 2026-12-02)."""
     inv = _act(user, inv_id, "correct")
     paid = _paid_cents(inv)
-    lines = [{k: l[k] for k in ("position", "job_number", "row_id", "kind", "cost_id", "description", "qb_item_id",
-                                "qb_item_name", "full_cents", "share_pct", "amount_cents")} for l in _stored_lines(inv["id"])]
+    lines = [{k: l.get(k) for k in ("position", "job_number", "row_id", "kind", "cost_id", "description", "qb_item_id",
+                                    "qb_item_name", "full_cents", "share_pct", "amount_cents", "service_date", "detail")}
+             for l in _stored_lines(inv["id"])]
     data = {"lines": lines, "discount_kind": inv.get("discount_kind"), "discount_value": inv.get("discount_value"),
             "was_total_cents": inv["total_cents"], "paid_cents": paid, "started_by": user.name, "reason": None}
     with db.transaction():

@@ -302,7 +302,8 @@ def _norm(inv):
 # Like the real files: no Packaging or Mileage items (Ed, 2026-11-29); those costs go on "Other charges".
 # Ids are fixed so removing an item never renumbers the others.
 FAKE_ITEMS = [(0, "Sampling services"), (1, "Sample and testing"), (2, "Loading survey"), (3, "Discharge survey"),
-              (4, "Lab testing"), (5, "Gauging services"), (6, "Shipping"), (9, "Other charges")]
+              (4, "Lab testing"), (5, "Gauging services"), (6, "Shipping"), (7, "Analysis- Wilmington"),
+              (8, "Analysis- Houston"), (9, "Other charges")]
 FAKE_LOCATIONS = ["Houston", "LA", "Richmond"]      # labs calls the Wilmington office's Location "LA"
 FAKE_COUNTRIES = ["China", "Malaysia", "Singapore", "USA"]      # labs-sg's Locations are countries
 

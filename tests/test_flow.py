@@ -1360,3 +1360,108 @@ class PrintInvoice(unittest.TestCase):
             self.assertIn(want, text)
         self.assertNotIn("SHIP ADDRESS", text)
         self.assertNotIn("LABS Office", text)
+
+
+class AnalysisWorksheet(unittest.TestCase):
+    """Analysis worksheet (Ed, 2026-12-05): tests per job, priced per customer and office, on the invoice."""
+
+    def _test(self, master, name):
+        return next(t for t in master["tests"] if t["name"] == name)
+
+    def test_master_list_is_loaded_and_only_admin_edits_it(self):
+        s, m = call("/api/analysis/master", role="Manager")
+        self.assertEqual(s, 200, m)
+        self.assertGreaterEqual(len(m["tests"]), 32)
+        dens = self._test(m, "Density @ 15°C")
+        self.assertEqual([x["label"] for x in dens["methods"]][:2], ["ASTM D4052-22", "ISO 12185:2024"])
+        rvp = self._test(m, "Reid Vapor Pressure")["methods"][0]
+        self.assertEqual(([r["revision"] for r in rvp["revisions"]], rvp["current_revision"]), (["82", "26"], "26"))
+        self.assertFalse(self._test(m, "API Gravity @ 60°F")["charge"])       # part of the Density charge (Ed)
+        self.assertEqual(call("/api/analysis/tests", {"name": "Copper strip"})[0], 403)
+        s, r = call("/api/analysis/tests", {"name": "Copper strip", "unit": "rating", "fuel_types": ["Diesel"]}, role="Admin")
+        self.assertEqual(s, 200, r)
+        s, r = call("/api/analysis/methods", {"test_id": r["id"], "standard": "ASTM", "method": "D130",
+                                              "revisions": "19, 25", "current": "25"}, role="Admin")
+        self.assertEqual(s, 200, r)
+        cu = next(t for t in r["tests"] if t["name"] == "Copper strip")
+        self.assertEqual(cu["methods"][0]["label"], "ASTM D130-25")
+        self.assertEqual(call("/api/analysis/tests", {"name": "copper STRIP"}, role="Admin")[0], 400)   # no duplicates
+
+    def test_worksheet_prices_each_customer_and_bills_one_line_or_per_test(self):
+        m = call("/api/analysis/master")[1]
+        dens, api, sul, vis, ash = (self._test(m, n)["id"] for n in
+                                    ("Density @ 15°C", "API Gravity @ 60°F", "Sulfur", "Viscosity @ 50°C", "Ash"))
+        today = __import__("datetime").date.today().isoformat()
+        # Office default list for Houston, and Acme Marine's own Density price there.
+        s, r = call("/api/analysis/prices", {"office": "H", "eff_from": "2026-01-01",
+                                             "prices": {str(dens): "50", str(sul): "40", str(vis): "60"}})
+        self.assertEqual(s, 200, r)
+        self.assertEqual(call("/api/analysis/prices", {"office": "H", "eff_from": "2026-01-01", "prices": {str(dens): "1"}},
+                              role="Manager")[0], 403)
+        s, r = call("/api/analysis/prices", {"office": "H", "register_id": 1, "eff_from": "2026-01-01",
+                                             "prices": {str(dens): "45"}})
+        self.assertEqual(s, 200, r)
+        num = call("/api/test/add-job", {})[1]["job_number"]
+        rows = [{"test_id": dens, "qty": 1}, {"test_id": api, "qty": 1}, {"test_id": sul, "qty": 2},
+                {"test_id": vis, "qty": 1, "rate": "70"}, {"custom_name": "Cold filter plugging point", "qty": 1, "rate": "30"}]
+        self.assertEqual(call(f"/api/jobs/{num}/analysis", {"rows": rows}, role="Manager")[0], 403)
+        s, ws = call(f"/api/jobs/{num}/analysis", {"rows": rows})
+        self.assertEqual(s, 200, ws)
+        acme = next(c for c in ws["customers"] if c["customer_name"] == "Acme Marine")
+        gulf = next(c for c in ws["customers"] if c["customer_name"] == "Gulf Shipping")
+        # 50% each: Acme 45 + 0 + 80 + 70 + 30 = 225 -> 112.50; Gulf 50 + 0 + 80 + 70 + 30 = 230 -> 115.00
+        self.assertEqual((acme["total_cents"], gulf["total_cents"]), (11250, 11500))
+        v = next(t for t in acme["tests"] if t["name"] == "Viscosity @ 50°C")
+        self.assertEqual((v["changed"], v["list_cents"], v["rate_cents"]), (True, 6000, 7000))   # "changed from 60.00"
+        self.assertEqual(ws["item"]["name"], "Analysis- Houston")
+        q = queue()
+        self.assertEqual(q[(num, "Acme Marine")]["analysis"]["tests"], 5)
+        self.assertIsNotNone(q[(num, "Acme Marine")]["amount_cents"])
+        s, inv = call("/api/invoices", {"rows": [row(num, "Acme Marine")]})
+        self.assertEqual(s, 201, inv)
+        al = [l for l in inv["lines"] if l["kind"] == "analysis"]
+        self.assertEqual(len(al), 1)                                       # one Analysis line by default
+        self.assertEqual((al[0]["amount_cents"], al[0]["qb_item_name"]), (11250, "Analysis- Houston"))
+        self.assertTrue(al[0]["description"].startswith(num + " Analysis"))
+        self.assertEqual(len(al[0]["tests"]), 5)                           # View tests, as built
+        total = inv["total_cents"]
+        s, inv = call(f"/api/invoices/{inv['id']}/analysis-detail", {"per_test": True})
+        self.assertEqual(s, 200, inv)
+        al = [l for l in inv["lines"] if l["kind"] == "analysis"]
+        self.assertEqual(len(al), 4)                                       # API Gravity (no charge) is not printed
+        self.assertEqual(sum(l["amount_cents"] for l in al), 11250)
+        self.assertEqual(inv["total_cents"], total)
+        self.assertFalse(inv["stale"])
+        # A test with no price holds the draft until it is priced.
+        s, ws = call(f"/api/jobs/{num}/analysis", {"rows": rows + [{"test_id": ash, "qty": 1}]})
+        self.assertEqual(s, 200, ws)
+        self.assertIn("Ash", acme_missing := next(c for c in ws["customers"] if c["customer_name"] == "Acme Marine")["missing"])
+        self.assertIn("no USD price for Ash", call(f"/api/invoices/{inv['id']}")[1]["stale"])
+        self.assertEqual(call(f"/api/invoices/{inv['id']}/submit", {})[0], 400)
+        call("/api/analysis/prices", {"office": "H", "eff_from": today, "prices": {str(ash): "25"}})
+        s, inv = call(f"/api/invoices/{inv['id']}/refresh", {})
+        self.assertEqual(sum(l["amount_cents"] for l in inv["lines"] if l["kind"] == "analysis"), 11250 + 1250)
+        inv = pick_costs(inv)
+        s, inv = call(f"/api/invoices/{inv['id']}/submit", {})
+        self.assertEqual(s, 200, inv)
+        s, inv = call(f"/api/invoices/{inv['id']}/approve", {}, name="Bob", role="AccountingManager")
+        self.assertEqual((s, inv["status"]), (200, "confirmed"), inv)
+        # Sent: the worksheet is locked.
+        s, ws = call(f"/api/jobs/{num}/analysis")
+        self.assertEqual(s, 200, ws)
+        self.assertFalse(ws["can_edit"])
+        self.assertEqual(call(f"/api/jobs/{num}/analysis", {"rows": rows})[0], 400)
+
+    def test_packages_hold_tests_not_prices(self):
+        m = call("/api/analysis/master")[1]
+        dens, sul = self._test(m, "Density @ 15°C")["id"], self._test(m, "Sulfur")["id"]
+        body = {"name": "Basic fuel oil", "items": [{"test_id": dens, "qty": 1}, {"test_id": sul, "qty": 1}]}
+        self.assertEqual(call("/api/analysis/packages", body, role="Manager")[0], 403)
+        s, r = call("/api/analysis/packages", body)
+        self.assertEqual(s, 200, r)
+        s, found = call("/api/analysis/packages", role="Manager")
+        p = next(x for x in found if x["id"] == r["id"])
+        self.assertEqual([i["test_id"] for i in p["items"]], [dens, sul])
+        num = call("/api/test/add-job", {})[1]["job_number"]
+        self.assertIn(r["id"], [x["id"] for x in call(f"/api/jobs/{num}/analysis")[1]["packages"]])
+        self.assertEqual(call(f"/api/analysis/packages/{r['id']}/delete", {})[0], 200)
