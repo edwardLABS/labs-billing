@@ -450,6 +450,7 @@ def create_app(background=True):
     admin.seed_fake()
     _seed_prices()
     if background:
+        analysis.start_price_seeds()
         sync.start_background()
         keep_lists_warm()
     return app

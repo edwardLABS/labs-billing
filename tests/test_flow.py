@@ -1465,3 +1465,20 @@ class AnalysisWorksheet(unittest.TestCase):
         num = call("/api/test/add-job", {})[1]["job_number"]
         self.assertIn(r["id"], [x["id"] for x in call(f"/api/jobs/{num}/analysis")[1]["packages"]])
         self.assertEqual(call(f"/api/analysis/packages/{r['id']}/delete", {})[0], 200)
+
+
+class AnalysisPriceSeed(unittest.TestCase):
+    def test_chevron_list_loads_once_for_every_chevron_customer_and_office(self):
+        from billing import analysis, connector
+        chev = [c for c in connector.customers("chevron")]
+        self.assertTrue(chev)
+        self.assertTrue(analysis.load_price_seeds())
+        self.assertTrue(analysis.load_price_seeds())      # again: nothing more
+        m = call("/api/analysis/master")[1]
+        dens = next(t["id"] for t in m["tests"] if t["name"] == "Density @ 15°C")
+        for office in ("W", "R", "H"):
+            got = analysis.price_map(chev[0]["id"], office, "USD", "2026-12-05")
+            self.assertEqual(got[dens], 5000)
+            self.assertEqual(len(got), 26)
+        n = db.row("SELECT COUNT(*) AS n FROM analysis_prices WHERE created_by='price list clic25'")["n"]
+        self.assertEqual(n, 26 * 3 * len(chev))

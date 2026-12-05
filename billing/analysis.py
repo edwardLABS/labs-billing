@@ -587,3 +587,59 @@ def save_rows(number, rows, actor):
     db.run("DELETE FROM job_analysis_rows WHERE job_number=?", (number,))
     db.insert_many("job_analysis_rows", ("job_number", "position", "test_id", "custom_name", "method_id", "method_text",
                                          "revision", "qty", "rate_cents", "updated_by", "updated_at"), clean)
+
+
+# ---------------------------------------------------------------- price lists Ed sent as files
+
+PRICE_SEED = pathlib.Path(__file__).with_name("analysis_price_seed.json")
+
+
+def load_price_seeds():
+    """Load the customer price lists Ed sent (analysis_price_seed.json) once each: for every customer whose name
+    matches, in each office. Needs the customer list from the connector, so it retries until that answers.
+    Returns True when nothing is left to load."""
+    if not PRICE_SEED.exists():
+        return True
+    import logging
+    log = logging.getLogger(__name__)
+    done = True
+    for seed in json.loads(PRICE_SEED.read_text(encoding="utf-8")):
+        flag = f"analysis_price_seed:{seed['key']}"
+        if db.setting(flag):
+            continue
+        try:
+            found = connector.customers(seed["customer_match"])
+        except Exception as err:   # connector not answering yet
+            log.warning("Analysis price list %s not loaded yet: %s", seed["key"], err)
+            done = False
+            continue
+        tests = {t["name"]: t["id"] for t in db.rows("SELECT id, name FROM analysis_tests")}
+        now = int(time.time())
+        rows = []
+        for c in found:
+            for office in seed["offices"]:
+                for name, dollars in seed["prices"].items():
+                    if name in tests:
+                        rows.append((tests[name], c["id"], c["name"], office, seed["currency"], int(round(dollars * 100)),
+                                     seed["eff_from"], "price list " + seed["key"], now))
+        with db.transaction():
+            if db.setting(flag):
+                continue
+            db.insert_many("analysis_prices", ("test_id", "register_id", "customer_name", "office", "currency", "rate_cents",
+                                               "eff_from", "created_by", "created_at"), rows)
+            db.set_setting(flag, json.dumps({"customers": [c["name"] for c in found], "prices": len(rows), "at": now}))
+        log.warning("Analysis price list %s loaded: %d prices for %s", seed["key"], len(rows), ", ".join(c["name"] for c in found))
+    return done
+
+
+def start_price_seeds():
+    def run():
+        for _ in range(60):
+            try:
+                if load_price_seeds():
+                    return
+            except Exception:
+                import logging
+                logging.getLogger(__name__).exception("Loading analysis price lists failed")
+            time.sleep(60)
+    threading.Thread(target=run, daemon=True, name="analysis-price-seeds").start()

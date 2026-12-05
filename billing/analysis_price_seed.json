@@ -1,0 +1,42 @@
+[
+ {
+  "key": "clic25",
+  "about": "Chevron CLIC-25 Exhibit B, Zone 1-4 column (Ed, 2026-12-05: all Chevron companies; W and R zone 1, H zone 2)",
+  "customer_match": "chevron",
+  "offices": [
+   "W",
+   "R",
+   "H"
+  ],
+  "currency": "USD",
+  "eff_from": "2025-07-01",
+  "prices": {
+   "Density @ 15°C": 50,
+   "Viscosity @ 50°C": 136,
+   "Viscosity @ 40°C": 136,
+   "CCAI": 18,
+   "Sulfur": 123,
+   "Water by Distillation": 96,
+   "Flash Point, PMCC": 104,
+   "Pour Point": 94,
+   "Carbon Residue, Micro": 129,
+   "Carbon Residue, Micro, on 10% residue": 129,
+   "Ash": 127,
+   "Total Sediment Potential": 324,
+   "Total Sediment Accelerated": 324,
+   "TAN (Acid Number)": 130,
+   "SAN": 130,
+   "Cleanliness, Spot Test": 101,
+   "Metals (Al, Si, V, Na, Zn, Fe, Ni, P, Ca)": 261,
+   "Reid Vapor Pressure": 135,
+   "Appearance": 44,
+   "Lubricity at 60°C, corrected wear scar diameter": 314,
+   "Cetane Index": 18,
+   "Cetane Index, Four Variable": 18,
+   "Color": 78,
+   "Compatibility": 101,
+   "H2S, Vapor phase": 126,
+   "Oxidation Stability": 258
+  }
+ }
+]
