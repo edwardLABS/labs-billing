@@ -76,6 +76,10 @@
   .results div { padding:7px 10px; cursor:pointer; }
   .results div:hover { background:#f2f7fd; }
   .head { display:flex; gap:12px; align-items:baseline; flex-wrap:wrap; }
+  .draghandle { cursor:grab; padding:2px 6px; color:var(--muted); font-size:16px; user-select:none; }
+  tr.dragging { opacity:.4; }
+  tr.dropabove td { box-shadow:inset 0 2px 0 var(--accent); }
+  tr.dropbelow td { box-shadow:inset 0 -2px 0 var(--accent); }
   .linkish { background:none; border:0; color:var(--accent); padding:0; text-decoration:underline; cursor:pointer; font-size:14px; }
   @media (max-width:640px) { .big { font-size:30px; } header .who { margin-left:0; } }
 .fixed { padding: 7px 0; font-weight: 600; }
@@ -1334,7 +1338,7 @@ async function pageTestList(sec) {
   let m = await master(true);
   sec.insertAdjacentHTML("beforeend", `<div class="muted">The master list of analysis tests, their methods and each method's revisions. New worksheet rows start on the current revision.
       ${admin ? "Only Admins change this list." : "Only Admins change this list. Ask an Admin to add a test or a revision."}</div>
-    <div id="tlitem"></div><div id="tl" style="margin-top:10px"></div><div id="tlf"></div>`);
+    <div id="tlitem"></div><div id="tlmsg"></div><div id="tl" style="margin-top:10px"></div><div id="tlf"></div>`);
   if (admin) {
     const setup = await api("/api/analysis/items").catch(err => ({ err }));
     $("#tlitem").innerHTML = setup.err ? errorNote(setup.err) : `<div class="card"><h3>QuickBooks product for analysis</h3>
@@ -1349,8 +1353,11 @@ async function pageTestList(sec) {
     });
   }
   const draw = () => {
-    $("#tl").innerHTML = `<div class="scroll"><table><thead><tr><th>Test</th><th>Unit</th><th>Fuel types</th><th>Billed as</th><th>Methods (current revision)</th><th></th></tr></thead><tbody>
-      ${m.tests.map(t => `<tr style="${t.active ? "" : "color:var(--muted)"}"><td>${h(t.name)}${!t.charge ? ` <span class="tag off">no charge</span>` : ""}${!t.active ? ` <span class="tag off">hidden</span>` : ""}</td>
+    $("#tl").innerHTML = `${admin ? `<div class="muted">Drag a test by its &#8942;&#8942; handle (or use the arrows) to change the order. Worksheets list the tests in this order, and so does an invoice shown one line per test.</div>` : ""}
+      <div class="scroll"><table><thead><tr>${admin ? "<th></th>" : ""}<th>Test</th><th>Unit</th><th>Fuel types</th><th>Billed as</th><th>Methods (current revision)</th><th></th></tr></thead><tbody>
+      ${m.tests.map((t, i) => `<tr class="tlrow" data-t="${t.id}" style="${t.active ? "" : "color:var(--muted)"}">${admin ? `<td style="white-space:nowrap">
+          <span class="draghandle" draggable="true" title="Drag to move" aria-label="Drag to move">&#8942;&#8942;</span>
+          <button class="small ghost tlup" data-i="${i}" ${i ? "" : "disabled"} aria-label="Move up">&uarr;</button><button class="small ghost tldn" data-i="${i}" ${i < m.tests.length - 1 ? "" : "disabled"} aria-label="Move down">&darr;</button></td>` : ""}<td>${h(t.name)}${!t.charge ? ` <span class="tag off">no charge</span>` : ""}${!t.active ? ` <span class="tag off">hidden</span>` : ""}</td>
         <td>${h(t.unit || "")}</td><td>${h(t.fuel_types.join(", "))}</td><td>${h(t.billed_as || "")}</td>
         <td>${t.methods.map(x => `<div>${h(x.label)}${x.revisions.length > 1 ? ` <span class="muted">(also ${h(x.revisions.filter(r => !r.current).map(r => r.revision).join(", "))})</span>` : ""}${!x.active ? ` <span class="tag off">hidden</span>` : ""}
           ${admin ? `<button class="small ghost tlme" data-t="${t.id}" data-m="${x.id}">Edit</button>` : ""}</div>`).join("") || `<span class="muted">none yet</span>`}
@@ -1361,6 +1368,36 @@ async function pageTestList(sec) {
     $$(".tlma").forEach(b => b.onclick = () => methodForm(m.tests.find(t => t.id === +b.dataset.t), null));
     $$(".tlme").forEach(b => { const t = m.tests.find(x => x.id === +b.dataset.t); b.onclick = () => methodForm(t, t.methods.find(x => x.id === +b.dataset.m)); });
     if ($("#tlta")) $("#tlta").onclick = () => testForm(null);
+    if (admin) dragRows();
+  };
+  // Reorder (Ed, 2026-12-05): drag a row by its handle, or the arrows; the new order is saved straight away.
+  const saveOrder = async ids => {
+    const before = m.tests;
+    m = { ...m, tests: ids.map(id => before.find(t => t.id === id)) }; draw();
+    try { const r = await api("/api/analysis/tests/order", { ids }); m = { ...m, tests: r.tests }; MASTER = m; draw(); flash($("#tlmsg"), "Order saved."); }
+    catch (err) { m = { ...m, tests: before }; draw(); $("#tlmsg").innerHTML = errorNote(err); }
+  };
+  const dragRows = () => {
+    const ids = () => m.tests.map(t => t.id);
+    let dragged = null;
+    $$(".draghandle").forEach(hd => {
+      hd.ondragstart = e => { dragged = +hd.closest("tr").dataset.t; e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", String(dragged)); hd.closest("tr").classList.add("dragging"); };
+      hd.ondragend = () => { $$(".tlrow").forEach(r => r.classList.remove("dragging", "dropabove", "dropbelow")); };
+    });
+    $$(".tlrow").forEach(tr => {
+      tr.ondragover = e => { if (dragged == null) return; e.preventDefault();
+        const below = e.offsetY > tr.offsetHeight / 2 || e.clientY > tr.getBoundingClientRect().top + tr.offsetHeight / 2;
+        $$(".tlrow").forEach(r => r.classList.remove("dropabove", "dropbelow")); tr.classList.add(below ? "dropbelow" : "dropabove"); };
+      tr.ondrop = e => { e.preventDefault(); if (dragged == null) return;
+        const target = +tr.dataset.t, below = tr.classList.contains("dropbelow");
+        const list = ids().filter(id => id !== dragged);
+        if (target !== dragged) { list.splice(list.indexOf(target) + (below ? 1 : 0), 0, dragged); saveOrder(list); }
+        dragged = null; };
+    });
+    const move = (i, d) => { const list = ids(); [list[i], list[i + d]] = [list[i + d], list[i]]; saveOrder(list); };
+    $$(".tlup").forEach(b => b.onclick = () => move(+b.dataset.i, -1));
+    $$(".tldn").forEach(b => b.onclick = () => move(+b.dataset.i, 1));
   };
   const saved = r => { m = { ...m, tests: r.tests }; MASTER = m; $("#tlf").innerHTML = ""; draw(); };
   const testForm = t => {

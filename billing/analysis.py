@@ -643,3 +643,20 @@ def start_price_seeds():
                 logging.getLogger(__name__).exception("Loading analysis price lists failed")
             time.sleep(60)
     threading.Thread(target=run, daemon=True, name="analysis-price-seeds").start()
+
+
+def reorder_tests(user, ids):
+    """Admin drags the tests into the order they should show (Ed, 2026-12-05). Worksheets list the tests in this
+    order and save their rows in it, so an invoice shown one line per test follows it too."""
+    user.require(ADMIN)
+    try:
+        ids = [int(i) for i in ids or []]
+    except (TypeError, ValueError):
+        raise BLError("Unknown test. Refresh the page.")
+    have = [t["id"] for t in db.rows("SELECT id FROM analysis_tests ORDER BY position, id")]
+    if sorted(ids) != sorted(have):
+        raise BLError("The test list changed. Refresh the page and drag again.", code="stale")
+    with db.transaction():
+        for n, tid in enumerate(ids, 1):
+            db.run("UPDATE analysis_tests SET position=? WHERE id=?", (n * 10, tid))
+    return {"ok": True, "tests": _master_rows()}

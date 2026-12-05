@@ -1482,3 +1482,15 @@ class AnalysisPriceSeed(unittest.TestCase):
             self.assertEqual(len(got), 26)
         n = db.row("SELECT COUNT(*) AS n FROM analysis_prices WHERE created_by='price list clic25'")["n"]
         self.assertEqual(n, 26 * 3 * len(chev))
+
+
+class AnalysisOrder(unittest.TestCase):
+    def test_admin_reorders_the_test_list(self):
+        ids = [t["id"] for t in call("/api/analysis/master")[1]["tests"]]
+        new = [ids[2], ids[0], ids[1]] + ids[3:]
+        self.assertEqual(call("/api/analysis/tests/order", {"ids": new})[0], 403)          # Admin only
+        self.assertEqual(call("/api/analysis/tests/order", {"ids": new[:-1]}, role="Admin")[0], 400)   # all tests
+        s, r = call("/api/analysis/tests/order", {"ids": new}, role="Admin")
+        self.assertEqual(s, 200, r)
+        self.assertEqual([t["id"] for t in call("/api/analysis/master")[1]["tests"]], new)
+        call("/api/analysis/tests/order", {"ids": ids}, role="Admin")

@@ -187,6 +187,8 @@ def _post(path, environ):
         return billing.save_worksheet(user, m.group(1), body)
     if path == "/api/analysis/tests":
         return analysis.save_test(user, body)
+    if path == "/api/analysis/tests/order":
+        return analysis.reorder_tests(user, body.get("ids"))
     if path == "/api/analysis/methods":
         return analysis.save_method(user, body)
     if path == "/api/analysis/prices":
