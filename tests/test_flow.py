@@ -1016,6 +1016,49 @@ class SentInvoiceChanges(unittest.TestCase):
         self.assertTrue(any(e["action"] == "Invoice # changed in the job log" for e in r["events"]))
         self.assertIsNone(db.setting(f"renumber_from:{inv['id']}"))
 
+    def test_split_invoice_between_two_billing_parties(self):
+        from billing import joblog
+        num, inv = self._sent()
+        url = f"/api/invoices/{inv['id']}/split"
+        self.assertTrue(call(f"/api/invoices/{inv['id']}")[1]["can"]["split"])
+        self.assertFalse(call(f"/api/invoices/{inv['id']}", role="Manager")[1]["can"]["split"])
+        self.assertEqual(call(url, {"parties": [{"register_id": 2, "pct": 100}]})[0], 400)   # nothing left for A
+        self.assertEqual(call(url, {"parties": [{"register_id": 3, "pct": 50}]})[0], 400)    # not in labs
+        total = inv["total_cents"]
+        s, a = call(url, {"parties": [{"register_id": 2, "pct": 50}]})
+        self.assertEqual(s, 200, a)
+        self.assertEqual((a["status"], a["qb_doc_number"]), ("confirmed", inv["qb_doc_number"]), a.get("check_detail"))
+        self.assertEqual(len(a["splits"]), 1)
+        bid = a["splits"][0]["id"]
+        b = call(f"/api/invoices/{bid}")[1]
+        self.assertEqual((b["status"], b["qb_doc_number"], b["customer_name"]),
+                         ("confirmed", inv["qb_doc_number"] + ".1", "Gulf Shipping"), b.get("check_detail"))
+        self.assertEqual(a["total_cents"] + b["total_cents"], total)
+        self.assertEqual(b["total_cents"], total // 2)
+        self.assertEqual(qbo.get_invoice("labs", a["qb_invoice_id"])["total_cents"], a["total_cents"])
+        self.assertEqual(qbo.get_invoice("labs", b["qb_invoice_id"])["total_cents"], b["total_cents"])
+        self.assertTrue(b["split_part"] and not b["supplemental"])
+        self.assertIn("Split 50/50 with " + b["qb_doc_number"], a["memo"])
+        # The job log keeps A's number and gets B's as an extra invoice on the same rows.
+        c = joblog.job(num, force=True)["customers"][0]
+        self.assertEqual(c.get("qb_invoice"), inv["qb_doc_number"])
+        self.assertIn(b["qb_doc_number"], [x["invoice_number"] for x in c.get("supplemental_invoices") or []])
+        # A split part can't be split again; the original can be split again (.2).
+        self.assertFalse(b["can"]["split"])
+        s, a2 = call(url, {"parties": [{"register_id": 4, "pct": 50}]})
+        self.assertEqual(s, 200, a2)
+        self.assertEqual(call(f"/api/invoices/{a2['splits'][1]['id']}")[1]["qb_doc_number"], inv["qb_doc_number"] + ".2")
+
+    def test_split_odd_cent_stays_with_first_party(self):
+        num = call("/api/test/add-job", {})[1]["job_number"]
+        price_all(num, {"qty": 1, "rate": "100.01", "qb_item_id": "200", "description": "Sampling"})
+        s, inv = build_and_send([row(num, "Acme Marine")])
+        s, a = call(f"/api/invoices/{inv['id']}/split", {"parties": [{"register_id": 2, "pct": 50}]})
+        self.assertEqual(s, 200, a)
+        b = call(f"/api/invoices/{a['splits'][0]['id']}")[1]
+        self.assertEqual(a["total_cents"] + b["total_cents"], inv["total_cents"])
+        self.assertGreaterEqual(a["total_cents"], b["total_cents"])
+
     def test_correction_needs_approval_and_locks_paid_total(self):
         num, inv = self._sent()
         iid = inv["id"]

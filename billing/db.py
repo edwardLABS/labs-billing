@@ -394,6 +394,9 @@ def init():
         _fetch("ALTER TABLE invoices ADD COLUMN po_hold_at BIGINT")
         _fetch("ALTER TABLE invoices ADD COLUMN po_hold_by TEXT")
         _fetch("ALTER TABLE invoices ADD COLUMN po_hold_note TEXT")
+    # Split invoice (Ed, 2026-12-05): this invoice is another billing party's share of invoice parent_id.
+    if "split_pct" not in cols:
+        _fetch("ALTER TABLE invoices ADD COLUMN split_pct REAL")
     if "corr_state" not in cols:
         _fetch("ALTER TABLE invoices ADD COLUMN corr_state TEXT")
         _fetch("ALTER TABLE invoices ADD COLUMN corr_data TEXT")

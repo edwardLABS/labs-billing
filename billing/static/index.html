@@ -522,7 +522,10 @@ async function pageInvoice(sec, id) {
         : `Location: <b>${h(inv.location_name || "not set")}</b> (${h(officeName(inv.office))})`} ${inv.customer_ref ? `· Customer ref # / PO: <b>${h(inv.customer_ref)}</b>` : ""}</div>
     ${inv.note ? `<div class="note warn">Billing instructions: ${h(inv.note)}</div>` : ""}
     ${(inv.memo || "").split("\n").filter(l => l.startsWith("Supplement to ")).map(l => `<div class="note">${h(l)}</div>`).join("")}
-    ${inv.parent ? `<div class="note">Additional charges to invoice <a href="#/invoice/${inv.parent.id}">${h(inv.parent.qb_doc_number || inv.parent.inv_number || inv.parent.ref)}</a>.
+    ${inv.parent && inv.split_part ? `<div class="note">${h(inv.split_pct)}% share of invoice <a href="#/invoice/${inv.parent.id}">${h(inv.parent.qb_doc_number || inv.parent.inv_number || inv.parent.ref)}</a> (split invoice).</div>` : ""}
+    ${inv.splits && inv.splits.length ? `<div class="note">Split with:
+        ${inv.splits.map(x => `<a href="#/invoice/${x.id}">${h(x.qb_doc_number || x.inv_number || x.ref)}</a> ${h(x.customer_name)} ${h(x.split_pct)}% (${h(x.status_label)}, ${money(x.total_cents)})`).join(", ")}</div>` : ""}
+    ${inv.parent && !inv.split_part ? `<div class="note">Additional charges to invoice <a href="#/invoice/${inv.parent.id}">${h(inv.parent.qb_doc_number || inv.parent.inv_number || inv.parent.ref)}</a>.
         That invoice is not changed.</div>` : ""}
     ${inv.supplements.length ? `<div class="note">Supplemental invoices for these jobs:
         ${inv.supplements.map(x => `<a href="#/invoice/${x.id}">${h(x.qb_doc_number || x.inv_number || x.ref)}</a> (${h(x.status_label)}, ${money(x.total_cents)})`).join(", ")}</div>` : ""}
@@ -591,6 +594,7 @@ async function pageInvoice(sec, id) {
       ${c.po_release ? `<button class="hold" id="irel">Release hold</button>` : ""}
       ${c.change_sent ? `<button class="ghost" id="ichg">Change number, date, P.O. or installation</button>` : ""}
       ${c.correct ? `<button class="ghost" id="icorr">Correct lines or discount</button>` : ""}
+      ${c.split ? `<button class="ghost" id="isplit">Split invoice</button>` : ""}
       ${c.void ? `<button class="danger" id="ivoid">Void</button>` : ""}
       ${c.cancel ? `<button class="danger" id="ican">Cancel draft</button>` : ""}
       <a class="btn ghost" href="#/queue">Back to Ready to bill</a>
@@ -739,6 +743,65 @@ async function pageInvoice(sec, id) {
       installation: $("#cgi").value, reason: $("#cgr").value, ...($("#cgc") ? { location_id: $("#cgc").value } : {}) });
   };
   if ($("#icorr")) $("#icorr").onclick = () => run("correct");
+  // Split invoice (Ed, 2026-12-05): split every line between this customer and other billing parties.
+  if ($("#isplit")) $("#isplit").onclick = () => {
+    const parties = [{ register_id: null, name: "", pct: 50 }];
+    const draw = () => {
+      const keep = 100 - parties.reduce((s, p) => s + (Number(p.pct) || 0), 0);
+      $("#imsg").innerHTML = `<div class="card"><b>Split invoice ${h(inv.qb_doc_number || inv.inv_number || "")}</b>
+        <div class="muted">Every line is split by the same %. ${h(inv.customer_name)} keeps this invoice and its number.
+          Each other party gets a new invoice (${h(inv.qb_doc_number || "")}.1, .2 ...) at the same prices, sent to QuickBooks right away.</div>
+        <table style="margin-top:8px"><tbody>
+          <tr><td>${h(inv.customer_name)} <span class="muted">(this invoice)</span></td><td style="white-space:nowrap"><b id="spkeep">${keep > 0 ? +keep.toFixed(4) : "?"}%</b></td><td></td></tr>
+          ${parties.map((p, i) => `<tr><td class="picker"><input class="spn" data-i="${i}" value="${h(p.name)}" placeholder="Type a customer name" style="width:100%" aria-label="Billing party">
+              <div class="results spr" data-i="${i}" hidden></div></td>
+            <td style="white-space:nowrap"><input class="spp" data-i="${i}" value="${h(p.pct)}" size="5" inputmode="decimal" style="text-align:right" aria-label="Share %">%</td>
+            <td>${parties.length > 1 ? `<button class="small ghost sprm" data-i="${i}">Remove</button>` : ""}</td></tr>`).join("")}
+        </tbody></table>
+        <div class="row"><button class="small ghost" id="spadd">Add another party</button></div>
+        <div class="row"><button id="spok">Split and send to QuickBooks</button><button class="ghost" id="spno">Close</button></div>
+        <div id="spmsg"></div></div>`;
+      $("#spno").onclick = () => { $("#imsg").innerHTML = ""; };
+      $("#spadd").onclick = () => { parties.push({ register_id: null, name: "", pct: "" }); draw(); };
+      $$(".sprm").forEach(b => b.onclick = () => { parties.splice(+b.dataset.i, 1); draw(); });
+      $$(".spp").forEach(x => x.oninput = () => {
+        parties[+x.dataset.i].pct = x.value;
+        const k = 100 - parties.reduce((s, p) => s + (Number(p.pct) || 0), 0);
+        $("#spkeep").textContent = (k > 0 ? +k.toFixed(4) : "?") + "%";
+      });
+      let timer;
+      $$(".spn").forEach(x => {
+        const i = +x.dataset.i, box = $(`.spr[data-i="${i}"]`);
+        x.oninput = () => {
+          parties[i].register_id = null; parties[i].name = x.value;
+          clearTimeout(timer);
+          timer = setTimeout(async () => {
+            const q = x.value.trim();
+            if (!q) { box.hidden = true; return; }
+            const found = (await api("/api/customers?q=" + encodeURIComponent(q)).catch(() => []))
+              .filter(f => f.companies.includes(inv.company) && f.id !== inv.register_id);
+            box.innerHTML = found.length ? found.slice(0, 30).map(f => `<div data-id="${f.id}">${h(f.name)}</div>`).join("")
+              : `<div class="muted">No match in ${h(inv.company)}.</div>`;
+            box.hidden = false;
+            $$("div[data-id]", box).forEach(d => d.onmousedown = e => {
+              e.preventDefault(); box.hidden = true;
+              parties[i].register_id = +d.dataset.id; parties[i].name = d.textContent; x.value = d.textContent;
+            });
+          }, 220);
+        };
+        x.onblur = () => setTimeout(() => { box.hidden = true; }, 150);
+      });
+      $("#spok").onclick = async () => {
+        if (parties.some(p => !p.register_id)) { $("#spmsg").innerHTML = `<div class="note warn">Pick each party from the list that appears as you type.</div>`; return; }
+        $("#spok").disabled = true;
+        $("#spmsg").innerHTML = `<div class="muted">Splitting and sending to QuickBooks…</div>`;
+        try { await api(`/api/invoices/${id}/split`, { parties: parties.map(p => ({ register_id: p.register_id, pct: p.pct })) }); await route(); }
+        catch (err) { $("#spmsg").innerHTML = errorNote(err); $("#spok").disabled = false; }
+      };
+    };
+    draw();
+    $("#imsg").scrollIntoView({ block: "center" });
+  };
   $$(".ccs").forEach(b => b.onclick = () => {
     const tr = b.closest("tr");
     run("corr-line", { position: Number(b.dataset.p), description: $(".ccd", tr).value, qb_item_id: $(".cci", tr).value, amount: $(".cca", tr).value });

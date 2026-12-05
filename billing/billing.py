@@ -838,7 +838,9 @@ def allowed(user, inv):
     supp = bool(inv.get("parent_id"))
     corr = inv.get("corr_state")
     return {
-        "add_charge": acct and ((not supp and s == "confirmed") or (supp and s == "draft")),
+        "add_charge": acct and ((not supp and s == "confirmed") or (supp and s == "draft" and not inv.get("split_pct"))),
+        # Split invoice (Ed, 2026-12-05): Accounting splits an invoice in QuickBooks between billing parties.
+        "split": acct and not supp and s == "confirmed" and not corr,
         "edit": acct and s in EDITABLE,
         "submit": acct and s == "draft",
         "approve": mgr and s == "submitted",
@@ -888,13 +890,16 @@ def detail(user, inv_id):
     inv["preparers"] = sorted(preparers(inv))
     inv["check_detail"] = json.loads(inv["check_detail"]) if inv["check_detail"] else None
     inv["changes"] = db.rows("SELECT * FROM qb_changes WHERE invoice_id=? ORDER BY id DESC", (inv["id"],))
-    inv["supplemental"] = bool(inv.get("parent_id"))
+    inv["supplemental"] = bool(inv.get("parent_id")) and not inv.get("split_pct")
+    inv["split_part"] = bool(inv.get("split_pct"))
     inv["parent"] = (db.row("SELECT id, ref, qb_doc_number, inv_number FROM invoices WHERE id=?", (inv["parent_id"],))
                      if inv.get("parent_id") else None)
-    inv["supplements"] = db.rows("SELECT id, ref, status, total_cents, qb_doc_number, inv_number FROM invoices"
-                                 " WHERE parent_id=? ORDER BY id", (inv["id"],))
-    for x in inv["supplements"]:
+    kids = db.rows("SELECT id, ref, status, total_cents, qb_doc_number, inv_number, split_pct, customer_name FROM invoices"
+                   " WHERE parent_id=? ORDER BY id", (inv["id"],))
+    for x in kids:
         x["status_label"] = LABELS[x["status"]]
+    inv["supplements"] = [x for x in kids if not x.get("split_pct")]
+    inv["splits"] = [x for x in kids if x.get("split_pct")]
     if user.has(ACCOUNTING, ADMIN) and (inv["can"]["add_charge"] or inv["can"]["edit"] or inv["can"]["corr_edit"]):
         inv["items"] = qbo.items(inv["company"])
         # An item already on a line stays pickable even when it is no longer on the Admin's list.
@@ -1729,6 +1734,142 @@ def _update_qb(inv, actor, what, detail_, memo=False, restore=None):
         raise BLError("QuickBooks did not take the change, so nothing was changed: " + err.message)
     db.log(inv["id"], what, actor, detail_)
     _verify(_inv(inv["id"]), actor, payload)
+
+
+def _split_number(base, company):
+    """INV-W-AA012 -> INV-W-AA012.1 (then .2 ...): the next suffix not used in billing (Ed, 2026-12-05)."""
+    used = {(r["inv_number"] or r["qb_doc_number"] or "").upper() for r in db.rows(
+        "SELECT inv_number, qb_doc_number FROM invoices WHERE company=? AND (UPPER(COALESCE(inv_number,'')) LIKE ?"
+        " OR UPPER(COALESCE(qb_doc_number,'')) LIKE ?)", (company, base.upper() + ".%", base.upper() + ".%"))}
+    n = 1
+    while f"{base}.{n}".upper() in used:
+        n += 1
+    return f"{base}.{n}"
+
+
+def _pct_value(value):
+    try:
+        pct = round(float(str(value).replace("%", "").strip()), 4)
+    except ValueError:
+        raise BLError("Enter each share as a %, for example 50.")
+    if not 0 < pct < 100:
+        raise BLError("Each share must be more than 0% and less than 100%.")
+    return pct
+
+
+def split_invoice(user, inv_id, body):
+    """Split an invoice in QuickBooks between billing parties (Ed, 2026-12-05): a batch invoice the customer asks to
+    have billed 50% to party A and 50% to party B. Every line is split by the same %. Party A (this invoice) keeps
+    its number with every line cut to its share; each other party gets a new invoice INV-...-AA012.1, .2 with the
+    same lines at its share, at the same prices. An odd cent stays with party A. Accounting does it, no approval."""
+    inv = _act(user, inv_id, "split")
+    parties = body.get("parties") or []
+    if not isinstance(parties, list) or not parties:
+        raise BLError("Add the billing party to split with.")
+    picked, seen = [], set()
+    for p in parties:
+        try:
+            rid = int(p.get("register_id"))
+        except (TypeError, ValueError, AttributeError):
+            raise BLError("Pick each billing party from the customer list.")
+        if rid in seen:
+            raise BLError("Each billing party can only be picked once.")
+        seen.add(rid)
+        pct = _pct_value(p.get("pct"))
+        file = connector.qb_customer(rid, inv["company"])          # raises when not set up in this QuickBooks company
+        name = connector.name(rid) or file.get("display_name") or "Customer"
+        cur = connector.currency(rid, inv["company"])
+        if cur != (inv.get("currency") or config.INVOICE_CURRENCY):
+            raise BLError(f"{name} is billed in {cur}, but this invoice is in {inv.get('currency') or config.INVOICE_CURRENCY}. "
+                          "A split invoice must be in the same currency.")
+        picked.append({"register_id": rid, "name": name, "pct": pct})
+    keep = round(100 - sum(p["pct"] for p in picked), 4)
+    if keep <= 0:
+        raise BLError(f"The shares add up to {100 - keep:g}%. Leave some share for {inv['customer_name']} (this invoice).")
+    if _paid_cents(inv):
+        raise BLError("Part of this invoice is already paid in QuickBooks, so it can't be split.")
+    base = inv.get("qb_doc_number") or inv.get("inv_number")
+    if not base:
+        raise BLError("This invoice has no number yet.")
+    lines = _stored_lines(inv["id"])
+    # Each other party's amount per line, rounded to the cent; party A keeps the rest (and so any odd cent).
+    shares = []
+    for p in picked:
+        shares.append([int(l["amount_cents"] * int(round(p["pct"] * 10000)) // 1000000) for l in lines])
+    kept = [l["amount_cents"] - sum(s[i] for s in shares) for i, l in enumerate(lines)]
+    if any(a <= 0 for a in kept) or any(a <= 0 for s in shares for a in s):
+        raise BLError("A line is too small to split that way (a share would be 0.00).")
+    dkind, dval = inv.get("discount_kind"), inv.get("discount_value")
+    dshares, dkept = [None] * len(picked), dval
+    if dkind == "amt" and dval:
+        dshares = [int(int(dval) * int(round(p["pct"] * 10000)) // 1000000) for p in picked]
+        dkept = int(dval) - sum(dshares)
+    elif dkind == "pct":
+        dshares = [dval] * len(picked)
+    numbers = []
+    for p in picked:
+        n = _split_number(base, inv["company"])
+        while n in numbers:
+            n = n.rsplit(".", 1)[0] + "." + str(int(n.rsplit(".", 1)[1]) + 1)
+        numbers.append(check_number(inv, n))
+    label = "/".join(f"{x:g}" for x in [keep] + [p["pct"] for p in picked])
+    note = f"Split {label} with " + ", ".join(f"{n} ({p['name']})" for n, p in zip(numbers, picked)) + "."
+
+    # 1) Party A: the same QuickBooks invoice, every line cut to its share.
+    old_lines = [dict(l) for l in lines]
+    old = {k: inv.get(k) for k in ("memo", "total_cents", "discount_value", "split_pct")}
+    a_lines = []
+    for l, amt in zip(lines, kept):
+        a = dict(l)
+        a["amount_cents"] = amt
+        a["share_pct"] = round(l["share_pct"] * keep / 100, 4)
+        a_lines.append(a)
+    memo = ((inv.get("memo") or "") + "\n" + note).strip()
+
+    def restore():
+        _save_lines(inv["id"], old_lines)
+        db.run("UPDATE invoices SET memo=?, total_cents=?, discount_value=?, split_pct=? WHERE id=?",
+               (old["memo"], old["total_cents"], old["discount_value"], old["split_pct"], inv["id"]))
+    with db.transaction():
+        _save_lines(inv["id"], a_lines)
+        db.run("UPDATE invoices SET memo=?, discount_value=?, updated_at=? WHERE id=?", (memo, dkept, int(time.time()), inv["id"]))
+        db.run("UPDATE invoices SET total_cents=? WHERE id=?", (_total(_inv(inv["id"]), a_lines), inv["id"]))
+    _update_qb(_inv(inv["id"]), user.name, "Split: this invoice cut to its share in QuickBooks",
+               {"share": f"{keep:g}%", "was": money(old["total_cents"], inv.get("currency")),
+                "now": money(_inv(inv["id"])["total_cents"], inv.get("currency")), "split with": ", ".join(numbers)},
+               memo=True, restore=restore)
+
+    # 2) Each other party: a new invoice with the same lines at its share, sent straight to QuickBooks.
+    made = []
+    now = int(time.time())
+    for p, amounts, dshare, number in zip(picked, shares, dshares, numbers):
+        b_lines = []
+        for l, amt in zip(lines, amounts):
+            b = dict(l)
+            b["amount_cents"] = amt
+            b["share_pct"] = round(l["share_pct"] * p["pct"] / 100, 4)
+            b_lines.append(b)
+        b_memo = "\n".join(x for x in (inv.get("memo") or "").split("\n") if not x.startswith("Split ")).strip()
+        b_memo = (b_memo + f"\nSplit {label}: {p['pct']:g}% share of invoice {base} ({inv['customer_name']}).").strip()
+        with db.transaction():
+            bid = db.insert(
+                "INSERT INTO invoices (company, office, register_id, customer_name, status, total_cents, customer_ref, memo,"
+                " note, built_by, built_at, updated_at, parent_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (inv["company"], inv["office"], p["register_id"], p["name"], "approved", 0, inv.get("customer_ref"), b_memo,
+                 None, user.name, now, now, inv["id"]))
+            db.run("UPDATE invoices SET ref=?, currency=?, location_id=?, location_name=?, installation=?, split_pct=?,"
+                   " inv_number=?, invoice_date=?, discount_kind=?, discount_value=?, approved_by=?, approved_at=? WHERE id=?",
+                   (f"LB{bid:06d}", inv.get("currency"), inv.get("location_id"), inv.get("location_name"),
+                    inv.get("installation"), p["pct"], number, inv.get("invoice_date"), dkind if dshare else None, dshare,
+                    user.name, now, bid))
+            _save_lines(bid, b_lines)
+            db.run("UPDATE invoices SET total_cents=? WHERE id=?", (_total(_inv(bid), b_lines), bid))
+            db.log(bid, "Split from invoice " + base, user.name, {"share": f"{p['pct']:g}%", "invoice number": number,
+                                                                 "total": money(_inv(bid)["total_cents"], inv.get("currency"))})
+        _send(_inv(bid), user.name)
+        made.append(bid)
+    db.log(inv["id"], "Split invoice made", user.name, {"invoices": ", ".join(numbers)})
+    return detail(user, inv["id"])
 
 
 def _memo_with_ref(memo, ref):
