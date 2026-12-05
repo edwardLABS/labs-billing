@@ -1049,6 +1049,24 @@ class SentInvoiceChanges(unittest.TestCase):
         self.assertEqual(s, 200, a2)
         self.assertEqual(call(f"/api/invoices/{a2['splits'][1]['id']}")[1]["qb_doc_number"], inv["qb_doc_number"] + ".2")
 
+    def test_batch_po_is_typed_on_the_draft(self):
+        n1 = call("/api/test/add-job", {})[1]["job_number"]
+        n2 = call("/api/test/add-job", {})[1]["job_number"]
+        for n in (n1, n2):
+            price_all(n, {"qty": 1, "rate": "100", "qb_item_id": "200", "description": "Sampling"})
+        s, one = call("/api/invoices", {"rows": [row(n1, "Acme Marine")]})
+        self.assertEqual(one["customer_ref"], "PO-4471")          # one job keeps its own P.O.
+        s, one = call(f"/api/invoices/{one['id']}/add-jobs", {"rows": [row(n2, "Acme Marine")]})
+        self.assertEqual(s, 200, one)
+        self.assertIsNone(one["customer_ref"])                     # a batch starts empty (Ed, 2026-12-05)
+        self.assertNotIn("Customer ref # / PO", one["memo"])
+        s, one = call(f"/api/invoices/{one['id']}/po", {"po": "MASTER-77"})
+        self.assertEqual((s, one["customer_ref"]), (200, "MASTER-77"))
+        self.assertIn("Customer ref # / PO: MASTER-77", one["memo"])
+        s, one = call(f"/api/invoices/{one['id']}/refresh", {})
+        self.assertEqual(one["customer_ref"], "MASTER-77")         # survives a refresh from the job log
+        call(f"/api/invoices/{one['id']}/cancel", {})
+
     def test_split_odd_cent_stays_with_first_party(self):
         num = call("/api/test/add-job", {})[1]["job_number"]
         price_all(num, {"qty": 1, "rate": "100.01", "qb_item_id": "200", "description": "Sampling"})

@@ -620,6 +620,7 @@ def build(user, row_ids):
         if loc:
             db.run("UPDATE invoices SET location_id=?, location_name=? WHERE id=?", (loc["id"], loc["name"], inv_id))
         _save_lines(inv_id, lines)
+        _apply_po(inv_id)
         db.log(inv_id, "Draft built", user.name, {"jobs": sorted({l["job_number"] for l in lines}),
                                                   "total": money(sum(l["amount_cents"] for l in lines))})
     return detail(user, inv_id)
@@ -671,6 +672,8 @@ def _rebuild(inv_id, actor, why, edit=False, force=True):
         if head:   # the customer ref # / PO and the message follow the job log (or the ref typed in billing)
             db.run("UPDATE invoices SET customer_ref=?, memo=? WHERE id=?", (head["customer_ref"], head["memo"], inv_id))
         _save_lines(inv_id, fresh)
+        if head:
+            _apply_po(inv_id)
         back = inv["status"] != "draft"
         db.run("UPDATE invoices SET status='draft', total_cents=?, updated_at=? WHERE id=?",
                (_total(inv, fresh), int(time.time()), inv_id))
@@ -1135,6 +1138,7 @@ def add_jobs(user, inv_id, row_ids):
         db.run("UPDATE invoices SET status='draft', total_cents=?, customer_ref=?, memo=?, note=?, installation=?, updated_at=?"
                " WHERE id=?", (_total(inv, lines), head["customer_ref"], head["memo"], head["instructions"],
                                head["installation"], int(time.time()), inv["id"]))
+        _apply_po(inv["id"])
         db.log(inv["id"], "Jobs added", user.name, {"jobs": added, "edit": True})
     return detail(user, inv["id"])
 
@@ -1154,6 +1158,7 @@ def remove_job(user, inv_id, job_number):
         db.run("UPDATE invoices SET status='draft', total_cents=?, customer_ref=?, memo=?, note=?, installation=?, updated_at=?"
                " WHERE id=?", (_total(inv, lines), head["customer_ref"], head["memo"], head["instructions"],
                                head["installation"], int(time.time()), inv["id"]))
+        _apply_po(inv["id"])
         db.log(inv["id"], "Job removed", user.name, {"job": job_number, "edit": True})
     return detail(user, inv["id"])
 
@@ -1266,6 +1271,36 @@ def cancel(user, inv_id, reason=""):
     with db.transaction():
         db.run("UPDATE invoices SET status='cancelled', updated_at=? WHERE id=?", (int(time.time()), inv["id"]))
         db.log(inv["id"], "Draft cancelled", user.name, {"reason": reason} if reason else None)
+    return detail(user, inv["id"])
+
+
+def _apply_po(inv_id):
+    """The invoice's P.O. (Ed, 2026-12-05): on an invoice with several jobs the jobs' own P.O.s are not used; the P.O.
+    field starts empty and Accounting types the batch's master P.O. on the draft. An invoice for one job keeps that
+    job's P.O. unless Accounting typed another. The message's 'Customer ref # / PO' line follows the field."""
+    inv = _inv(inv_id)
+    if inv.get("parent_id"):
+        return
+    jobs = {l["job_number"] for l in _stored_lines(inv_id)}
+    if inv.get("invoice_po") is not None:
+        ref = inv["invoice_po"] or None
+    elif len(jobs) > 1:
+        ref = None
+    else:
+        ref = inv.get("customer_ref") or None
+    db.run("UPDATE invoices SET customer_ref=?, memo=? WHERE id=?", (ref, _memo_with_ref(inv.get("memo"), ref), inv_id))
+
+
+def set_po(user, inv_id, text):
+    """Accounting types the invoice's P.O. on a draft (the master P.O. of a batch). Empty = back to the default."""
+    inv = _act(user, inv_id, "edit")
+    if inv.get("parent_id"):
+        raise BLError("A supplemental invoice keeps the P.O. of its invoice.")
+    text = " ".join(str(text or "").split())[:200]
+    with db.transaction():
+        db.run("UPDATE invoices SET invoice_po=?, updated_at=? WHERE id=?", (text or None, int(time.time()), inv["id"]))
+        _apply_po(inv["id"])
+        db.log(inv["id"], "P.O. set" if text else "P.O. cleared", user.name, {"P.O.": text or None, "edit": True})
     return detail(user, inv["id"])
 
 

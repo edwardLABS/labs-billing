@@ -203,6 +203,7 @@ def _post(path, environ):
             "refresh": lambda: billing.refresh_draft(user, inv_id),
             "date": lambda: billing.set_date(user, inv_id, body.get("date")),
             "number": lambda: billing.set_number(user, inv_id, body.get("number")),
+            "po": lambda: billing.set_po(user, inv_id, body.get("po")),
             "location": lambda: billing.set_location(user, inv_id, body.get("location_id")),
             "cost-item": lambda: billing.set_cost_item(user, inv_id, body.get("job_number"), body.get("cost_id"),
                                                        body.get("qb_item_id")),
